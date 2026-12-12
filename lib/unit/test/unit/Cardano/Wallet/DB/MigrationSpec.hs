@@ -20,11 +20,8 @@ import Control.Category
     ( (.)
     )
 import Control.Exception
-    ( WhileHandling (..)
-    )
-import Control.Monad.Class.MonadThrow
-    ( MonadThrow (..)
-    , SomeException
+    ( SomeException
+    , throwIO
     , toException
     )
 import Control.Monad.Trans.Class
@@ -104,15 +101,6 @@ spec = do
               in  runTestMigrations 0 m2
                     `shouldThrow` failure
 
-        it "can annotate a successful database action"
-            $ runMonadDatabase
-                (Database (Version 0) [] [])
-                ( annotateIO
-                    (WhileHandling $ toException $ userError "annotation")
-                    (liftState $ modify $ \db -> db{state = [1]})
-                )
-            `shouldReturn` Database (Version 0) [] [1]
-
 m1 :: Migration (ReaderT Handle MonadDatabase) 0 1
 m1 = mkMigration $ migrate [1]
 
@@ -128,11 +116,6 @@ m12 = m2 . m1
 newtype MonadDatabase a = MonadDatabase
     {unMonadDatabase :: ExceptT SomeException (State Database) a}
     deriving (Functor, Applicative, Monad)
-
-instance MonadThrow MonadDatabase where
-    throwIO = MonadDatabase . ExceptT . pure . Left . toException
-    bracket = error "not defined"
-    annotateIO _ = id
 
 liftState :: State Database a -> MonadDatabase a
 liftState = MonadDatabase . lift
@@ -156,6 +139,8 @@ mkMigrationInterface =
             version <$> liftState get
         , setVersion = \_ v ->
             liftState . modify $ \db -> db{version = v}
+        , throwVersionError =
+            MonadDatabase . ExceptT . pure . Left . toException
         }
 
 migrate :: [Int] -> ReaderT Handle MonadDatabase ()
