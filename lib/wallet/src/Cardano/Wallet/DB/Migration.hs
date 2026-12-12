@@ -39,9 +39,6 @@ import Control.Exception
 import Control.Monad
     ( forM_
     )
-import Control.Monad.Class.MonadThrow
-    ( MonadThrow (throwIO)
-    )
 import Control.Monad.Reader
     ( ReaderT (runReaderT)
     )
@@ -118,6 +115,8 @@ data MigrationInterface m handle = MigrationInterface
     -- ^ Get the current version.
     , setVersion :: handle -> Version -> m ()
     -- ^ Set the current version.
+    , throwVersionError :: forall a. ErrWrongVersion -> m a
+    -- ^ Throw an 'ErrWrongVersion' error.
     }
 
 -- | Migrate the given database file.
@@ -126,7 +125,7 @@ data MigrationInterface m handle = MigrationInterface
 -- is too old or too new for the given migration path.
 runMigrations
     :: forall m vmin vtarget handle
-     . (MonadThrow m, KnownNat vmin, KnownNat vtarget)
+     . (KnownNat vmin, KnownNat vtarget)
     => MigrationInterface m handle
     -- ^ Functions to interact with the database.
     -> FilePath
@@ -165,8 +164,7 @@ instance Buildable ErrWrongVersion where
 --------------------------------------------------------------------------------
 
 runMigrationStep
-    :: MonadThrow m
-    => MigrationInterface m handle
+    :: MigrationInterface m handle
     -> FilePath
     -> Version
     -> ReaderT handle m ()
@@ -174,7 +172,7 @@ runMigrationStep
 runMigrationStep MigrationInterface{..} filepath migrateVersion step = do
     actualVersion <- withDatabaseFile filepath getVersion
     case actualVersion `compare` migrateVersion of
-        LT -> throwIO $ ErrWrongVersion migrateVersion actualVersion
+        LT -> throwVersionError $ ErrWrongVersion migrateVersion actualVersion
         GT -> skip
         EQ -> do
             backupDatabaseFile filepath actualVersion
