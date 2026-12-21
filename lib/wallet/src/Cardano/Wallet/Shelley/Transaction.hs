@@ -291,6 +291,7 @@ import qualified Cardano.Ledger.Keys.Bootstrap as SL
 import qualified Cardano.Wallet.Primitive.Ledger.Convert as Convert
 import qualified Cardano.Wallet.Primitive.Ledger.Shelley as Compatibility
 import qualified Cardano.Wallet.Primitive.Types.TokenMap as TokenMap
+import qualified Cardano.Wallet.Primitive.Types.TokenMapWithScripts as Native
 import qualified Cardano.Wallet.Read as Read
 import qualified Data.ByteString as BS
 import qualified Data.List as L
@@ -438,22 +439,26 @@ signTransaction
                         $ concatMap retrieveAllKeyHashesE
                         $ filter isTimelockE nativeScripts
 
+        retrieveAllKeyHashesE (GuardedExplicitScript s _) = Native.signatureKeys s
         retrieveAllKeyHashesE (NativeExplicitScript s _) = foldScript (:) [] s
         retrieveAllKeyHashesE _ = []
 
+        isTimelockE (GuardedExplicitScript _ _) = True
         isTimelockE (NativeExplicitScript _ _) = True
         isTimelockE _ = False
 
         retrieveAllKeyHashes (NativeScript s _) = foldScript (:) [] s
         retrieveAllKeyHashes _ = []
 
+        isTimelockOrRef (GuardedScript _ _) = True
         isTimelockOrRef (NativeScript _ _) = True
         isTimelockOrRef (AnyScriptReference _ _) = True
         isTimelockOrRef _ = False
 
         getScriptsKeyHashes :: TokenMapWithScripts -> [KeyHash]
         getScriptsKeyHashes scripts =
-            let getKeyHash script@(NativeScript _ _) =
+            let getKeyHash (GuardedScript tree _) = Native.signatureKeys tree
+                getKeyHash script@(NativeScript _ _) =
                     retrieveAllKeyHashes script
                 getKeyHash (AnyScriptReference _ _) = case policyKeyM of
                     Just policyKey -> [policyKey]

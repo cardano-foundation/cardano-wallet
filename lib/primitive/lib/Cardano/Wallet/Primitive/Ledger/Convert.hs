@@ -36,6 +36,7 @@ module Cardano.Wallet.Primitive.Ledger.Convert
     , toWalletAssetName
     , toWalletTokenQuantity
     , toWalletScript
+    , toDijkstraWalletScript
     , toWalletScriptFromShelley
 
       -- * Roundtrip conversion between wallet types and ledger specification
@@ -71,6 +72,8 @@ import Cardano.Ledger.Babbage
 import Cardano.Ledger.Conway
     ( ConwayEra
     )
+import Cardano.Ledger.Dijkstra (DijkstraEra)
+import Cardano.Ledger.MemoBytes (getMemoRawType)
 import Cardano.Slotting.Slot
     ( SlotNo (..)
     )
@@ -99,7 +102,10 @@ import Cardano.Wallet.Primitive.Types.TokenBundle
     ( TokenBundle (..)
     )
 import Cardano.Wallet.Primitive.Types.TokenMapWithScripts
-    ( PlutusVersion (..)
+    ( NativeRequirement (..)
+    , PlutusVersion (..)
+    , signatureOnly
+    , traverseScript
     )
 import Cardano.Wallet.Primitive.Types.TokenPolicyId
     ( TokenPolicyId (..)
@@ -159,7 +165,9 @@ import qualified Cardano.Ledger.Babbage as Babbage
 import qualified Cardano.Ledger.Babbage.TxBody as Babbage
 import qualified Cardano.Ledger.Conway.TxCert as Conway
 import qualified Cardano.Ledger.Core as LCore
+import qualified Cardano.Ledger.Credential as Cred
 import qualified Cardano.Ledger.DRep as Ledger
+import qualified Cardano.Ledger.Dijkstra.Scripts as D
 import qualified Cardano.Ledger.Hashes as Hashes
 import qualified Cardano.Ledger.Keys as Ledger
 import qualified Cardano.Ledger.Mary.Value as Ledger
@@ -482,28 +490,43 @@ toWalletUTxOConway (Ledger.UTxO m) =
 
 toWalletScript
     :: forall era
-     . Scripts.AllegraEraScript era
-    => (Hash "VerificationKey" -> KeyRole)
-    -> Ledger.NativeScript era
+     . (Hash "VerificationKey" -> KeyRole)
+    -> Scripts.Timelock era
     -> Script KeyHash
-toWalletScript tokeyrole = \case
-    Scripts.RequireSignature (Ledger.KeyHash h) ->
-        let payload = hashToBytes h
-        in  RequireSignatureOf (KeyHash (tokeyrole (Hash payload)) payload)
-    Scripts.RequireAllOf contents ->
-        RequireAllOf $ map (toWalletScript tokeyrole) $ toList contents
-    Scripts.RequireAnyOf contents ->
-        RequireAnyOf $ map (toWalletScript tokeyrole) $ toList contents
-    Scripts.RequireMOf num contents ->
-        RequireSomeOf (fromIntegral num)
-            $ (toWalletScript tokeyrole) <$> toList contents
-    Scripts.RequireTimeExpire (SlotNo slot) ->
-        ActiveUntilSlot $ fromIntegral slot
-    Scripts.RequireTimeStart (SlotNo slot) ->
-        ActiveFromSlot $ fromIntegral slot
-    _ ->
-        error
-            "toWalletScript: a Dijkstra native script shape has no wallet representation"
+toWalletScript roleFor = go
+  where
+    go script = case getMemoRawType script of
+        Scripts.TimelockSignature (Ledger.KeyHash h) ->
+            let bytes = hashToBytes h
+            in  RequireSignatureOf (KeyHash (roleFor (Hash bytes)) bytes)
+        Scripts.TimelockAllOf xs -> RequireAllOf $ map go $ toList xs
+        Scripts.TimelockAnyOf xs -> RequireAnyOf $ map go $ toList xs
+        Scripts.TimelockMOf n xs -> RequireSomeOf (fromIntegral n) $ map go $ toList xs
+        Scripts.TimelockTimeExpire (SlotNo slot) -> ActiveUntilSlot $ fromIntegral slot
+        Scripts.TimelockTimeStart (SlotNo slot) -> ActiveFromSlot $ fromIntegral slot
+
+-- | Keep the ordinary script representation unless a guard occurs anywhere
+-- in the tree. Match the ledger's raw constructors exhaustively.
+toDijkstraWalletScript
+    :: (Hash "VerificationKey" -> KeyRole)
+    -> D.DijkstraNativeScript DijkstraEra
+    -> Either (Script NativeRequirement) (Script KeyHash)
+toDijkstraWalletScript roleFor script =
+    let tree = go script
+    in  maybe (Left tree) Right (traverseScript signatureOnly tree)
+  where
+    go s = case getMemoRawType s of
+        D.DijkstraRequireSignature (Ledger.KeyHash h) ->
+            let bytes = hashToBytes h
+            in  RequireSignatureOf $ Signature $ KeyHash (roleFor (Hash bytes)) bytes
+        D.DijkstraRequireAllOf xs -> RequireAllOf $ map go $ toList xs
+        D.DijkstraRequireAnyOf xs -> RequireAnyOf $ map go $ toList xs
+        D.DijkstraRequireMOf n xs -> RequireSomeOf (fromIntegral n) $ map go $ toList xs
+        D.DijkstraTimeExpire (SlotNo slot) -> ActiveUntilSlot $ fromIntegral slot
+        D.DijkstraTimeStart (SlotNo slot) -> ActiveFromSlot $ fromIntegral slot
+        D.DijkstraRequireGuard cred -> RequireSignatureOf $ case cred of
+            Cred.KeyHashObj (Ledger.KeyHash h) -> GuardKeyHash $ hashToBytes h
+            Cred.ScriptHashObj (Ledger.ScriptHash h) -> GuardScriptHash $ hashToBytes h
 
 toWalletScriptFromShelley
     :: forall era
@@ -530,11 +553,9 @@ toWalletScriptFromShelley keyrole = fromLedgerScript'
 
 toLedgerTimelockScript
     :: forall era
-     . ( Scripts.AllegraEraScript era
-       , LCore.NativeScript era ~ Scripts.Timelock era
-       )
+     . Scripts.AllegraEraScript era
     => Script KeyHash
-    -> Scripts.Timelock era
+    -> LCore.NativeScript era
 toLedgerTimelockScript s = case s of
     RequireSignatureOf (KeyHash _ keyhash) ->
         case hashFromBytes keyhash of

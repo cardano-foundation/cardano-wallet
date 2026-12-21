@@ -14,15 +14,18 @@ import Cardano.Address.KeyHash
     , KeyRole
     )
 import Cardano.Address.Script
-    ( Script (..)
+    ( Script
     )
 import Cardano.Wallet.Primitive.Types.TokenMapWithScripts
-    ( PlutusScriptInfo
+    ( NativeRequirement (..)
+    , PlutusScriptInfo
     , ScriptReference
+    , traverseScript
     )
 import Control.DeepSeq
     ( NFData
     )
+import Data.Functor.Identity (Identity (..))
 import GHC.Generics
     ( Generic
     )
@@ -30,6 +33,7 @@ import Prelude
 
 data AnyExplicitScript
     = NativeExplicitScript !(Script KeyHash) !ScriptReference
+    | GuardedExplicitScript !(Script NativeRequirement) !ScriptReference
     | PlutusExplicitScript !PlutusScriptInfo !ScriptReference
     deriving (Eq, Generic, Show)
     deriving anyclass (NFData)
@@ -39,19 +43,16 @@ changeRoleInAnyExplicitScript
     -> AnyExplicitScript
     -> AnyExplicitScript
 changeRoleInAnyExplicitScript newrole = \case
-    NativeExplicitScript script scriptRole ->
-        let changeRole' = \case
-                RequireSignatureOf (KeyHash _ p) ->
-                    RequireSignatureOf $ KeyHash newrole p
-                RequireAllOf xs ->
-                    RequireAllOf (map changeRole' xs)
-                RequireAnyOf xs ->
-                    RequireAnyOf (map changeRole' xs)
-                RequireSomeOf m xs ->
-                    RequireSomeOf m (map changeRole' xs)
-                ActiveFromSlot s ->
-                    ActiveFromSlot s
-                ActiveUntilSlot s ->
-                    ActiveUntilSlot s
-        in  NativeExplicitScript (changeRole' script) scriptRole
+    NativeExplicitScript script ref ->
+        NativeExplicitScript
+            (runIdentity $ traverseScript (Identity . change) script)
+            ref
+    GuardedExplicitScript script ref ->
+        GuardedExplicitScript
+            (runIdentity $ traverseScript (Identity . changeLeaf) script)
+            ref
     PlutusExplicitScript _ _ -> error "wrong usage"
+  where
+    change (KeyHash _ payload) = KeyHash newrole payload
+    changeLeaf (Signature key) = Signature (change key)
+    changeLeaf guard = guard

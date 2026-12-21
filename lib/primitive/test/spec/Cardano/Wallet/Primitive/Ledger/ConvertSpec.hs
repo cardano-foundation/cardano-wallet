@@ -16,6 +16,7 @@ import Cardano.Address.KeyHash
 import Cardano.Address.Script
     ( Script (..)
     )
+import Cardano.Crypto.Hash (hashToBytes)
 import Cardano.Ledger.Allegra.Scripts
     ( Timelock
     )
@@ -39,6 +40,7 @@ import Cardano.Wallet.Primitive.Ledger.Convert
     ( Convert (..)
     , fromBabbageTxOutInEra
     , toBabbageTxOutInEra
+    , toDijkstraWalletScript
     , toLedgerAssetName
     , toLedgerMintValue
     , toLedgerTimelockScript
@@ -55,6 +57,9 @@ import Cardano.Wallet.Primitive.Ledger.Read.Tx.Features.Scripts
     )
 import Cardano.Wallet.Primitive.Types.Address
     ( Address (..)
+    )
+import Cardano.Wallet.Primitive.Types.AnyExplicitScripts
+    ( AnyExplicitScript (..)
     )
 import Cardano.Wallet.Primitive.Types.AssetId
     ( AssetId (..)
@@ -84,7 +89,8 @@ import Cardano.Wallet.Primitive.Types.TokenMap.Gen
     , shrinkTokenMap
     )
 import Cardano.Wallet.Primitive.Types.TokenMapWithScripts
-    ( ScriptReference (ViaSpending)
+    ( NativeRequirement (..)
+    , ScriptReference (ViaSpending)
     )
 import Cardano.Wallet.Primitive.Types.TokenPolicyId
     ( TokenPolicyId
@@ -119,16 +125,8 @@ import Cardano.Wallet.Primitive.Types.UTxO
 import Cardano.Wallet.Primitive.Types.WitnessCount
     ( WitnessCountCtx (..)
     )
-import Control.Exception
-    ( ErrorCall (..)
-    , evaluate
-    , try
-    )
 import Control.Monad
     ( replicateM
-    )
-import Data.Char
-    ( toLower
     )
 import Data.Proxy
     ( Proxy (..)
@@ -151,8 +149,6 @@ import Test.Hspec
     , describe
     , it
     , shouldBe
-    , shouldContain
-    , shouldNotContain
     )
 import Test.Hspec.Core.QuickCheck
     ( modifyMaxSuccess
@@ -173,7 +169,6 @@ import Test.QuickCheck
     , forAll
     , frequency
     , generate
-    , ioProperty
     , listOf1
     , oneof
     , property
@@ -200,6 +195,8 @@ import qualified Cardano.Ledger.Api.UTxO as Ledger
     ( UTxO (..)
     )
 import qualified Cardano.Ledger.Babbage.TxOut as Babbage
+import qualified Cardano.Ledger.Hashes as Hashes
+import qualified Cardano.Ledger.Keys as Keys
 import qualified Cardano.Ledger.Mary.Value as Ledger
 import qualified Cardano.Ledger.Shelley.Scripts as LedgerScripts
     ( pattern RequireAllOf
@@ -280,28 +277,17 @@ spec = describe "Cardano.Wallet.Primitive.Ledger.ConvertSpec"
                     $ property
                     $ forAll genDijkstraSharedNativeScript
                     $ \d ->
-                        toWalletScript (const Unknown) d
-                            === toWalletScript
-                                (const Unknown)
-                                (toConwayCounterpart d)
+                        toDijkstraWalletScript (const Unknown) d
+                            === Right (toWalletScript (const Unknown) (toConwayCounterpart d))
 
-                it "a guard over a KeyHashObj credential reaches the named failure"
+                it "retains both guard credential kinds under a nested threshold"
                     $ property
                     $ forAll genDijkstraKeyHashGuard
-                    $ \g ->
-                        ioProperty
-                            ( assertDijkstraConversionFails
-                                (toWalletScript (const Unknown) g)
-                            )
-
-                it "a guard over a ScriptHashObj credential reaches the named failure"
-                    $ property
-                    $ forAll genDijkstraScriptHashGuard
-                    $ \g ->
-                        ioProperty
-                            ( assertDijkstraConversionFails
-                                (toWalletScript (const Unknown) g)
-                            )
+                    $ \key ->
+                        forAll genDijkstraScriptHashGuard $ \script ->
+                            let nested = LedgerScripts.RequireMOf 1 (StrictSeq.fromList [key, script])
+                            in  toDijkstraWalletScript (const Unknown) nested
+                                    === Left (RequireSomeOf 1 [guardLeaf key, guardLeaf script])
 
         describe "dijkstraAnyExplicitScript (Dijkstra call site, end to end)" $ do
             let ctx = AnyWitnessCountCtx
@@ -317,7 +303,7 @@ spec = describe "Cardano.Wallet.Primitive.Ledger.ConvertSpec"
                                 ctx
                                 (ViaSpending, h, Alonzo.NativeScript (toConwayCounterpart d))
 
-            it "a guard script fails naming the era, without claiming the shape"
+            it "preserves guard hashes and spending provenance"
                 $ property
                 $ forAll genDijkstraGuardNativeScript
                 $ \g ->
@@ -326,15 +312,9 @@ spec = describe "Cardano.Wallet.Primitive.Ledger.ConvertSpec"
                             $ classify
                                 (guardCredentialForm g == "ScriptHashObj")
                                 "ScriptHashObj guard"
-                            $ ioProperty
-                                ( assertDijkstraConversionFails
-                                    ( snd
-                                        ( dijkstraAnyExplicitScript
-                                            ctx
-                                            (ViaSpending, h, Alonzo.NativeScript g)
-                                        )
-                                    )
-                                )
+                            $ snd
+                                (dijkstraAnyExplicitScript ctx (ViaSpending, h, Alonzo.NativeScript g))
+                                === GuardedExplicitScript (guardLeaf g) ViaSpending
 
             it
                 "the generated shared-shape population contains every shared shape, nested"
@@ -493,18 +473,12 @@ guardCredentialForm = \case
     RequireGuard (ScriptHashObj _) -> "ScriptHashObj"
     _ -> error "not a guard script"
 
--- | Requires the conversion of the given script to fail with an error message
--- that names the Dijkstra era, states that the script has no wallet
--- representation, and does not claim to identify which shape it caught.
-assertDijkstraConversionFails :: Show a => a -> IO ()
-assertDijkstraConversionFails result = do
-    r <- try (evaluate (show result))
-    case r of
-        Left (ErrorCall msg) -> do
-            msg `shouldContain` "Dijkstra"
-            msg `shouldContain` "no wallet representation"
-            map toLower msg `shouldNotContain` "guard"
-        Right shown -> fail ("expected the conversion to fail, got: " <> shown)
+guardLeaf
+    :: LedgerApi.NativeScript DijkstraEra -> Script NativeRequirement
+guardLeaf = \case
+    RequireGuard (KeyHashObj (Keys.KeyHash h)) -> RequireSignatureOf (GuardKeyHash (hashToBytes h))
+    RequireGuard (ScriptHashObj (Hashes.ScriptHash h)) -> RequireSignatureOf (GuardScriptHash (hashToBytes h))
+    _ -> error "expected a generated guard"
 
 --------------------------------------------------------------------------------
 -- Utilities

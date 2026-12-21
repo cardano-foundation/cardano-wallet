@@ -932,6 +932,44 @@ spec = do
         jsonTest @(ApiT DRep)
         jsonTest @ApiRestorationMode
 
+    describe "Dijkstra native guard JSON" $ do
+        let keyGuard =
+                Aeson.object
+                    ["guard" .= Aeson.object ["key_hash" .= replicate 56 '1']]
+            scriptGuard =
+                Aeson.object
+                    ["guard" .= Aeson.object ["script_hash" .= replicate 56 '2']]
+            wrap tree =
+                Aeson.object
+                    ["script_type" .= Aeson.String "native", "script" .= tree]
+            decodeGuard = Aeson.eitherDecode @(ApiT AnyExplicitScript) . Aeson.encode
+        it
+            "preserves both credentials and their nested positions for witnesses and mint"
+            $ do
+                let value = wrap $ Aeson.object ["all" .= [keyGuard, scriptGuard]]
+                fmap Aeson.toJSON (decodeGuard value) `shouldBe` Right value
+                fmap
+                    Aeson.toJSON
+                    (Aeson.eitherDecode @(ApiT AnyScript) (Aeson.encode value))
+                    `shouldBe` Right value
+        it "rejects short hashes and ambiguous credentials" $ do
+            decodeGuard
+                ( wrap
+                    ( Aeson.object
+                        ["guard" .= Aeson.object ["key_hash" .= Aeson.String "00"]]
+                    )
+                )
+                `shouldSatisfy` isLeft
+            decodeGuard
+                ( wrap
+                    ( Aeson.object
+                        [ "guard"
+                            .= Aeson.object
+                                ["key_hash" .= replicate 56 '1', "script_hash" .= replicate 56 '2']
+                        ]
+                    )
+                )
+                `shouldSatisfy` isLeft
     it
         "reports Dijkstra consistently through both era conversions and JSON"
         $ do

@@ -704,6 +704,30 @@ x-ScriptValue: &ScriptValue
 # where scripts can come from any source (not just shared wallets)
 x-ScriptValueGeneral: &ScriptValueGeneral
   oneOf:
+    - title: Dijkstra guard
+      description: |
+        This condition requires the credential to be present in the transaction's
+        guard set. A key guard is distinct from a required signature. Either
+        credential can appear inside all, any or some. Hashes are 28 bytes.
+      type: object
+      additionalProperties: false
+      required: [guard]
+      properties:
+        guard:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [key_hash]
+              properties:
+                key_hash: &guardHash
+                  type: string
+                  pattern: "^[0-9a-fA-F]{56}$"
+            - type: object
+              additionalProperties: false
+              required: [script_hash]
+              properties:
+                script_hash: *guardHash
+
     - title: Key Hash
       description: Leaf value for a script designating a required verification key hash.
       type: string
@@ -2777,7 +2801,7 @@ components:
             script_type:
               type: string
               enum: ["native"]
-            script: *ScriptValue
+            script: *ScriptValueGeneral
             reference: *referenceInput
         - type: object
           title: plutus script
