@@ -557,13 +557,11 @@ certificateFromDelegationActionLedger era cred depositM action =
             , delegate pool
             ]
         (JoinRegisteringKey _, Nothing) ->
-            error
-                "certificateFromDelegationActionLedger: deposit required for registration (joining)"
+            error $ show era <> ": deposit required for stake registration"
         (Quit, Just deposit) ->
             [Conway.mkUnRegDepositTxCert stake (toLedgerCoin deposit)]
         (Quit, Nothing) ->
-            error
-                "certificateFromDelegationActionLedger: deposit required for registration (quitting)"
+            error $ show era <> ": deposit required for stake deregistration"
       where
         delegate pool =
             Conway.mkDelegTxCert stake (toLedgerDelegatee (Just pool) Nothing)
@@ -588,8 +586,7 @@ certificateFromVotingActionLedger era cred depositM action =
             , delegate drep
             ]
         (VoteRegisteringKey _, Nothing) ->
-            error
-                "certificateFromVotingActionLedger: deposit required for registration"
+            error $ show era <> ": deposit required for vote registration"
       where
         delegate drep =
             Conway.mkDelegTxCert stake (toLedgerDelegatee Nothing (Just drep))

@@ -1,6 +1,7 @@
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE NumericUnderscores #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 
 module Cardano.Wallet.DijkstraDelegationSpec (spec) where
 
@@ -37,13 +38,24 @@ import Cardano.Wallet.Transaction
     , ErrCannotJoin (..)
     , VotingAction (..)
     )
-import Data.Maybe (fromJust)
-import Test.Hspec (Spec, describe, expectationFailure, it, shouldBe)
+import Control.Exception (evaluate)
+import Data.Either (isLeft)
+import Data.Maybe (fromJust, listToMaybe)
+import Test.Hspec
+    ( Spec
+    , describe
+    , errorCall
+    , expectationFailure
+    , it
+    , shouldBe
+    , shouldSatisfy
+    , shouldThrow
+    )
 import Test.QuickCheck (property, (===))
 import Prelude
 
 import qualified Cardano.Balance.Tx.Eras as Write
-import qualified Cardano.Ledger.Conway.TxCert as Cert
+import qualified Cardano.Ledger.Api as Cert
 import qualified Cardano.Wallet.Delegation as WD
 import qualified Cardano.Wallet.Shelley.Transaction.Unsigned as Unsigned
 import qualified Data.ByteString as BS
@@ -97,6 +109,25 @@ spec = do
                 `shouldBe` Right (VoteRegisteringKey Abstain)
             WD.joinDRepVotingAction era Abstain unregistered True
                 `shouldBe` Right (Vote Abstain)
+        it
+            "rejects deposit-free Conway registration and deregistration on upgrade"
+            $ do
+                let (cred, _) =
+                        fromJust
+                            $ Cert.getRegDepositTxCert
+                                =<< listToMaybe (delegate (Just deposit) (JoinRegisteringKey pool))
+                Cert.upgradeTxCert @Write.Dijkstra (Cert.RegTxCert cred)
+                    `shouldSatisfy` isLeft
+                Cert.upgradeTxCert @Write.Dijkstra (Cert.UnRegTxCert cred)
+                    `shouldSatisfy` isLeft
+        it "identifies the era when a required deposit is absent" $ do
+            evaluate (delegate Nothing (JoinRegisteringKey pool))
+                `shouldThrow` errorCall "RecentEraDijkstra: deposit required for stake registration"
+            evaluate (delegate Nothing Quit)
+                `shouldThrow` errorCall
+                    "RecentEraDijkstra: deposit required for stake deregistration"
+            evaluate (vote Nothing (VoteRegisteringKey Abstain))
+                `shouldThrow` errorCall "RecentEraDijkstra: deposit required for vote registration"
         it "registers and refunds the exact stake deposit" $ do
             case delegate (Just deposit) (JoinRegisteringKey pool) of
                 [registration, delegation] -> do

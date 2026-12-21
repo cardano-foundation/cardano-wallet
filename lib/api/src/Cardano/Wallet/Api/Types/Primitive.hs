@@ -213,7 +213,7 @@ parseNative ordinary guarded ref value = do
     pure
         $ maybe
             (guarded tree ref)
-            (flip ordinary ref)
+            (`ordinary` ref)
             (traverseScript signatureOnly tree)
   where
     parseTree (Object obj) = case KM.toList obj of
