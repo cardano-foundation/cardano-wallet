@@ -3390,6 +3390,7 @@ instance Typeable n => ToSchema (ApiTransaction n) where
         addDefinition
             =<< declareSchemaForDefinition "TransactionMetadataValueNoSchema"
         addDefinition =<< declareSchemaForDefinition "ScriptValue"
+        addDefinition =<< declareSchemaForDefinition "ScriptValueGeneral"
         declareSchemaForDefinition "ApiTransaction"
 
 instance ToSchema ApiUtxoStatistics where
@@ -3527,11 +3528,13 @@ instance ToSchema ApiTokenAmountFingerprint where
 instance ToSchema ApiTokens where
     declareNamedSchema _ = do
         addDefinition =<< declareSchemaForDefinition "ScriptValue"
+        addDefinition =<< declareSchemaForDefinition "ScriptValueGeneral"
         declareSchemaForDefinition "ApiTokens"
 
 instance ToSchema ApiAssetMintBurn where
     declareNamedSchema _ = do
         addDefinition =<< declareSchemaForDefinition "ScriptValue"
+        addDefinition =<< declareSchemaForDefinition "ScriptValueGeneral"
         declareSchemaForDefinition "ApiAssetMintBurn"
 
 instance Typeable n => ToSchema (ApiConstructTransactionData n) where
