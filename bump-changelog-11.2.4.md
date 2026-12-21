@@ -1,11 +1,78 @@
-# Ecosystem changelog — `cardano-node` 11.1.3 → 11.2.1
+# Ecosystem changelog — `cardano-node` 11.1.3 → 11.2.4
 
-Companion to `bump-changelog-11.1.3.md`. `master` pins 11.1.3; this covers the
-step to 11.2.1 (tag `11.2.1`, commit `90bc1cd93`). It goes through 11.2.0 (tag
-`11.2.0`, commit `dac0d7ab2`, 2026-10-27, published 2026-10-28), whose breaking
-changes 11.2.1 keeps.
+The target is [11.2.4](https://github.com/IntersectMBO/cardano-node/releases/tag/11.2.4)
+(`206291115de9`), the first stable 11.2 release. The prereleases below
+explain the changes already required on the way from 11.1.3.
 
-## What the releases are for
+## Stable release pins
+
+A fresh `cabal freeze` of the tag with GHC 9.12.3 gives these changes
+from the wallet's 11.2.1 candidate.
+
+| Package | 11.2.1 | 11.2.4 |
+| --- | --- | --- |
+| cardano-crypto-class | 2.6.0.0 | 2.6.0.1 |
+| cardano-ledger-conway | 1.24.0.1 | 1.24.0.2 |
+| cardano-diffusion | 1.3.0.1 | 1.4.1.0 |
+| ouroboros-consensus | 5.4.0.0 | 5.5.0.0 |
+| ouroboros-network | 2.0.0.0 | 2.1.1.0 |
+| network-mux | 1.0.0.0 | 1.2.0.0 |
+
+The wallet retains `mempack` 0.2.1.0 from 11.1.3. The node freeze selects
+0.2.0.0. Hackage stays at 2026-09-29T11:48:37Z. CHaP advances to
+2026-12-08T17:20:28Z. Wallet and node share `301f921af954` on the CHaP
+`repo` branch, which includes the package archives. It and the node's
+index-only revision `37ce95077ba1` were generated from `a3b8a475f528`.
+
+### Source history
+
+These comparisons run from the 11.1.3 package sources to the 11.2.4
+sources, ordered by the target commit date. For multi-package repositories
+the reference packages are crypto-class, ledger-conway, consensus and
+ouroboros-network. Counts exclude merge commits.
+
+| Date | Repository and changes | Commits |
+| --- | --- | ---: |
+| 2026-11-05 | [cardano-api](https://github.com/IntersectMBO/cardano-api/compare/7a4de3f5e2510af7d2a819183333f2655e3b002d...c727cd63bd4753d59fef75efc864876f182eb1a8) | 156 |
+| 2026-11-23 | [cardano-base](https://github.com/IntersectMBO/cardano-base/compare/060819b59c184b951a54e3c563304983c53a3eac...c42ce806b7be04108982de6b9cedbbd70caab6c2) | 13 |
+| 2026-11-23 | [cardano-ledger](https://github.com/IntersectMBO/cardano-ledger/compare/f649f9751074d2ab3de033fc3912f29c9862c1f5...8af7a3a915a28ddfb091948dadc90b5609376a07) | 318 |
+| 2026-11-25 | [ouroboros-consensus](https://github.com/IntersectMBO/ouroboros-consensus/compare/82ecba329d7d054340bf707d44fe6e9ac27cec40...88ae3dbc203891130b77247d9efd0f5606da1533) | 329 |
+| 2026-12-03 | [ouroboros-network](https://github.com/IntersectMBO/ouroboros-network/compare/c45735a56c567fa977969173d18943bac6bb3821...f4bf3dd066553e48695800a4df0c5b0870060400) | 62 |
+| 2026-12-14 | [cardano-node](https://github.com/IntersectMBO/cardano-node/compare/938cba990357ae7c4b7f95c8f75dd9d31174bbeb...206291115de9cc2c6661827e60748468062f421b) | 277 |
+
+The wallet keeps the 11.1.3 minimum versions of ansi-wl-pprint,
+prettyprinter, prettyprinter-ansi-terminal, prettyprinter-compat-ansi-wl-pprint
+and tree-diff. Without those constraints the solver selects older versions.
+
+## Dijkstra release checks
+
+The [DevX map](https://input-output-hk.github.io/devx-updates/map/readiness/cardano-wallet/)
+assesses wallet `e0c5ba1763`. Its three dependency thresholds are met by
+consensus 5.5.0.0, cardano-api 11.12.0.0 and ledger-conway 1.24.0.2.
+Verify the following with the actual release artifacts before claiming readiness.
+
+- **Node connection.** The wallet previously advertised V16–V22. Consensus
+  5.5.0.0 offers only V23 for Cardano, so the wallet now offers V23.
+  Consensus 4.2.1.0 also lists V23. Test that the wallet applies blocks and
+  reaches the tip with 11.2.4. Check 11.1.3 separately before promising
+  backward compatibility. A socket connection alone is insufficient.
+- **Configuration.** Start the packaged node with the shipped network
+  configuration and verify the wallet reads the matching genesis. Exercise
+  both the local cluster's flat format and the network configuration envelope.
+  The local Dijkstra genesis matches the 11.2.4 testnet template as JSON.
+- **Era transition.** Restore across the fork, compare balances and history,
+  query protocol parameters and submit a transaction on each side. Track
+  remaining wallet behavior in [#5209](https://github.com/cardano-foundation/cardano-wallet/issues/5209).
+- **Pool registration.** Test Dijkstra pool parameters with and without a BLS
+  key. The wallet's registration projection exposes pool identity, owners,
+  margin, cost, pledge and metadata. It does not expose a BLS key. The local
+  cluster creates pools without one.
+- **Peras.** In consensus 5.5, `initBound` starts at round zero and
+  `NoPerasEnabled` carries the previous round forward. Both slotting and
+  server fixtures model disabled Peras. Genesis parameters alone do not
+  demonstrate an active Peras test.
+
+## Prerelease history
 
 11.2.1 was published as a pre-release on 2026-11-10, about two weeks after
 11.2.0. Its upstream changelog entry (dated 2026-11-06) reads, in full: "Update
@@ -123,11 +190,9 @@ Removed: `asn1-types`, `asn1-encoding`, `asn1-parse`, `pem`, `happy`,
 
 The `tls`/`crypton-x509` move matters to `cardano-wallet-application-tls`.
 That package already depends on `crypton-asn1-encoding` and `crypton-asn1-types`.
-`cabal.project` pins `tls >= 2.2` with a comment recording that the chain was
-capped below 2.3 (`crypton-connection`, `tls-session-manager`) and resolved to
-tls-2.2.2; the node's 11.2.0 freeze resolves tls-2.4.6, so that comment becomes
-stale. `crypton-x509-system` 1.9.0 satisfies the existing `< 1.6.8 || >= 1.7`
-constraint.
+`cabal.project` keeps `tls >= 2.2 && < 2.5`. The lower bound excludes
+the incompatible warp-tls 3.4.9 chain and the upper bound keeps future
+API series subject to review. The 11.2.4 plan selects tls 2.4.6.
 
 CHaP index-state 2026-09-23T18:57:23Z → 2026-10-27T09:47:50Z (11.2.0) →
 2026-11-05T22:55:22Z (11.2.1), flake rev `6eb65fb4` → `f150513f` → `5bdd1e3a`.
@@ -232,7 +297,7 @@ Found by building each package in dependency order on the 11.2.1 pin set.
 | `cardano-wallet-primitive`, `Ledger/Shelley.hs` | `nodeToClientVersions = [NodeToClientV_16 .. NodeToClientV_22]` becomes `[NodeToClientV_23]` | the older constructors are removed; the wallet would otherwise offer only versions the new node refuses |
 | `cardano-wallet-read`, `PParams/Mock.hs` | `OrdExUnits` imported from `Cardano.Ledger.Plutus` | moved out of `Cardano.Ledger.Alonzo.PParams` |
 | `cardano-wallet-primitive`, `Ledger/Read/Tx/Features/Certificates.hs` | `StakePoolParams era` | the type gained an `era` parameter |
-| `cardano-api-extra` `Cardano.Api.Gen`, `local-cluster` `ConfiguredPool.hs` | optional BLS key left unset | `StakePoolParameters` and `StakePoolParams` gained `sppBlsKey` |
+| `cardano-api-extra` `Cardano.Api.Gen`, `local-cluster` `ConfiguredPool.hs` | generate both BLS cases in Dijkstra and omit the key in earlier eras and the cluster | `StakePoolParameters` and `StakePoolParams` gained `sppBlsKey` |
 | `cardano-wallet`, `Cardano/Wallet.hs` | `allInputsTxBodyF` imported from `EraTx` | moved from `EraTxBody` |
 | `cardano-wallet-primitive`, `SlottingSpec`; `cardano-wallet-unit`, `ServerSpec` | `Bound` ends in `boundNextPerasRound`; `defaultEraParams` takes `HF.NoPerasEnabled` | `ouroboros-consensus` 5.2 |
 | `local-cluster`, `test/data/cluster-configs/dijkstra-genesis.json` | replaced by the node's `testnet-template-dijkstra.json` | node 11.2 refuses a Dijkstra genesis without `minPoolMargin` and the other new keys; the old file had four keys, the template has twenty-four |
@@ -252,7 +317,7 @@ instead of `memory`. `cardano-crypto` 1.4 uses the same two.
 | all packages | `memory` becomes `ram` | `Digest`, `Auth` and `ScrubbedBytes` use the classes of `ram` |
 | `cardano-wallet-secrets` | `Passphrase` also instances `ByteArrayAccess` of `memory`, through a cabal mixin that renames `memory`'s `Data.ByteArray` | `cardano-crypto-wallet` 0.2.0.0, the source of `Cardano.Crypto.WalletHD.Encrypted`, still depends on `memory`; the passphrase bytes are not copied |
 | `cardano-wallet`, `Cardano/Wallet.hs` | the metadata hash is converted to bytes before signing with `cardano-crypto-wallet` | same reason, for a non-secret digest |
-| `cardano-wallet`, `Checkpoints/Store.hs`; `cardano-wallet-api`, `Server/Error.hs`; `cardano-wallet-primitive`, `Ledger/Convert.hs` | cosigner indices and the `RequireSomeOf` count are `Word` in `cardano-addresses` 4.0.8 (were `Word8`); converted with a checked cast | the database column and the API schema stay one byte (0 to 255); the API already rejects larger indices |
+| `cardano-wallet`, `Checkpoints/Store.hs`; `cardano-wallet-api`, `Server/Error.hs`; `cardano-wallet-primitive`, `Ledger/Convert.hs` | cosigner indices and the `RequireSomeOf` count are `Word` in `cardano-addresses` 4.0.8 (were `Word8`); converted with a checked cast | the database column and the API schema stay one byte (0 to 255); both shared template decoders check keys and nested references before persistence |
 | `cardano-wallet-unit` | `Malformed` messages and the `key child --help` golden follow the new text of `cardano-addresses` 4.0.8 | a bare string is read as a cosigner script; the help describes the single-quote hardened notation |
 
 ### Not affected

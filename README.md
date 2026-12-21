@@ -89,6 +89,11 @@ start with Daedalus.
 
 The `cardano-wallet` executable is an HTTP server that manages your wallet(s).
 
+This branch targets [cardano-node 11.2.4](https://github.com/IntersectMBO/cardano-node/releases/tag/11.2.4).
+Use the matching node and network configuration. The wallet offers only
+node-to-client protocol V23. Peers restricted to V16–V22 cannot connect.
+See the [compatibility checks](bump-changelog-11.2.4.md#dijkstra-release-checks).
+
 In order to retrieve blockchain data and send transactions, the `cardano-wallet` executable must connect to a running [`cardano-node`](https://github.com/IntersectMBO/cardano-node) process. This QuickStart guide presents you several ways of doing that, which you can later customize to your needs.
 
 
