@@ -2491,13 +2491,7 @@ readNodeTipStateForTxWrite netLayer = do
             throwIO
                 $ ExceptionWriteTxEra
                 $ ErrNodeNotYetInRecentEra nopp
-        Right pp@(Write.PParamsInAnyRecentEra era _) ->
-            case era of
-                Write.RecentEraDijkstra ->
-                    throwIO
-                        $ ExceptionWriteTxEra
-                        $ ErrEraNotYetSupported "Dijkstra"
-                _ -> pure (pp, timeTranslation)
+        Right pp -> pure (pp, timeTranslation)
 
 -- | Filter protocol parameters for recent eras.
 pparamsInRecentEra
@@ -2588,10 +2582,7 @@ balanceTx wrk pp timeTranslation partialTx = do
         -> IO (Write.UTxO era)
     forceUTxOToEra = \case
         InRecentEraConway utxo -> hoist $ Write.forceUTxOToEra utxo
-        InRecentEraDijkstra _ ->
-            throwIO
-                $ ExceptionWriteTxEra
-                $ ErrEraNotYetSupported "Dijkstra"
+        InRecentEraDijkstra utxo -> hoist $ Write.forceUTxOToEra utxo
         InNonRecentEraBabbage -> impossibleRollback
         InNonRecentEraAlonzo -> impossibleRollback
         InNonRecentEraMary -> impossibleRollback
@@ -3589,28 +3580,26 @@ votingEnabledInEra
     -> Either ErrConstructTx ()
 votingEnabledInEra = \case
     Write.RecentEraConway -> Right ()
-    _ -> Left $ ErrConstructTxVoting ErrWrongEra
+    Write.RecentEraDijkstra -> Right ()
 
 assertIsVoting
     :: DBLayer IO s
     -> Write.RecentEra era
     -> ExceptT ErrConstructTx IO ()
-assertIsVoting DBLayer{..} = \case
-    Write.RecentEraConway -> do
-        voted <- liftIO $ atomically (getCurrentVoting walletState)
-        unless (isJust voted) $ throwE ErrConstructTxWithdrawalWithoutVoting
-    _ -> pure ()
+assertIsVoting DBLayer{..} era = do
+    votingEnabledInEra era & either throwE pure
+    voted <- liftIO $ atomically (getCurrentVoting walletState)
+    unless (isJust voted) $ throwE ErrConstructTxWithdrawalWithoutVoting
 
 assertDifferentVoting
     :: DBLayer IO s
     -> Maybe VotingAction
     -> Write.RecentEra era
     -> ExceptT ErrConstructTx IO ()
-assertDifferentVoting DBLayer{..} votingActionM = \case
-    Write.RecentEraConway ->
-        liftIO (atomically $ getCurrentVoting walletState)
-            >>= checkVotingIsDifferent votingActionM
-    _ -> pure ()
+assertDifferentVoting DBLayer{..} votingActionM era = do
+    votingEnabledInEra era & either throwE pure
+    liftIO (atomically $ getCurrentVoting walletState)
+        >>= checkVotingIsDifferent votingActionM
   where
     checkVotingIsDifferent
         :: Monad m

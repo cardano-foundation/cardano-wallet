@@ -146,4 +146,4 @@ allRecentEras =
 fromAnyRecentEra :: Write.AnyRecentEra -> Maybe ApiEra
 fromAnyRecentEra = \case
     Write.AnyRecentEra Write.RecentEraConway -> Just ApiConway
-    Write.AnyRecentEra Write.RecentEraDijkstra -> Nothing
+    Write.AnyRecentEra Write.RecentEraDijkstra -> Just ApiDijkstra

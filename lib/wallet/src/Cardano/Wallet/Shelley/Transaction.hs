@@ -894,8 +894,7 @@ mkByronWitness
         era = Write.recentEra @era
         txHash = case era of
             RecentEraConway -> Crypto.castHash $ Crypto.hashWith serialize' body
-            RecentEraDijkstra ->
-                error "mkByronWitness: Dijkstra era not yet supported"
+            RecentEraDijkstra -> Crypto.castHash $ Crypto.hashWith serialize' body
 
         unencrypt (xprv, pwd) =
             CC.SigningKey

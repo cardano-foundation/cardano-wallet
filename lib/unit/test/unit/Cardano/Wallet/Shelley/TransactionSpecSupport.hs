@@ -56,7 +56,8 @@ import Cardano.Wallet.Primitive.Types.Tx
     ( SealedTx (..)
     )
 import Control.Lens
-    ( (.~)
+    ( (%~)
+    , (.~)
     )
 import Data.Ord
     ( comparing
@@ -131,20 +132,14 @@ setRequiredSigners
 setRequiredSigners recentEra requiredSignerHashes = case recentEra of
     Write.RecentEraConway ->
         bodyTxL . reqSignerHashesTxBodyL .~ requiredSignerHashes
-    -- TODO(#5209): the Dijkstra arm below is unverified, and nothing on this
-    -- branch can verify it -- the era only activates at the hard fork. Dijkstra
-    -- drops @reqSignerHashesTxBodyL@ (it is @notSupportedInThisEraL@ there) and
-    -- reaches required signers only through @reqSignerHashesTxBodyG@, a getter
-    -- over @guardsTxBodyL@ that keeps @KeyHashObj@ credentials and discards
-    -- @ScriptHashObj@ ones; writing @KeyHashObj@ credentials into guards is the
-    -- inverse of that getter, which is why it is plausible, not why it is
-    -- correct. It is also invisible to the Dijkstra census, whose population is
-    -- code that announces itself unimplemented: an @error@ or a @pendingWith@
-    -- whose message names the era. A stub fails loudly; this one succeeds, and
-    -- would succeed wrongly.
+    -- Replace only the key portion. Script guards are independent of
+    -- required signers and must survive an update.
     Write.RecentEraDijkstra ->
-        bodyTxL . guardsTxBodyL
-            .~ Exts.fromList (SL.KeyHashObj <$> Set.toList requiredSignerHashes)
+        bodyTxL . guardsTxBodyL %~ \guards ->
+            Exts.fromList
+                ( [g | g@(SL.ScriptHashObj _) <- Exts.toList guards]
+                    ++ map SL.KeyHashObj (Set.toList requiredSignerHashes)
+                )
 
 -- | The ledger key hash a wallet key will sign with, in the role the required
 -- signers field wants.

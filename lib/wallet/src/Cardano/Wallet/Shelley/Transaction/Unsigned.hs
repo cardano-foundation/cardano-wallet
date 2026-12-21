@@ -361,25 +361,22 @@ buildLedgerTxRaw
             Just m -> toShelleyMetadata (unTxMetadata m)
 
 -- | Install script-witness extras on a freshly-built ledger 'Tx'.
--- Deleting this split is recorded unsafe in specs/5422-delete-era-split/sweep.md:
--- script witnesses are era-indexed values and the Conway helper below is
--- Conway-typed; the compiler rejects the deletion.
 installScriptWitnesses
     :: RecentEra era
     -> ScriptWitnesses
     -> Write.Tx era
     -> Write.Tx era
 installScriptWitnesses era sws tx = case era of
-    RecentEraConway -> installScriptWitnessesConway sws tx
-    RecentEraDijkstra ->
-        error
-            "installScriptWitnesses: Dijkstra not yet supported"
+    RecentEraConway -> install sws tx
+    RecentEraDijkstra -> install sws tx
 
-installScriptWitnessesConway
-    :: ScriptWitnesses
-    -> Write.Tx Write.Conway
-    -> Write.Tx Write.Conway
-installScriptWitnessesConway sws tx =
+install
+    :: forall era
+     . IsRecentEra era
+    => ScriptWitnesses
+    -> Write.Tx era
+    -> Write.Tx era
+install sws tx =
     tx
         & bodyTxL . referenceInputsTxBodyL
             .~ refInputs
@@ -399,7 +396,7 @@ installScriptWitnessesConway sws tx =
     scriptWits
         :: Map
             LApi.ScriptHash
-            (Alonzo.AlonzoScript Write.Conway)
+            (Alonzo.AlonzoScript era)
     scriptWits =
         let nativeMintScripts =
                 Map.elems
@@ -414,11 +411,11 @@ installScriptWitnessesConway sws tx =
                     ++ nativeMintScripts
                     ++ stakingScripts
             toLedgerScript
-                :: Script KeyHash -> Alonzo.AlonzoScript Write.Conway
+                :: Script KeyHash -> Alonzo.AlonzoScript era
             toLedgerScript script =
                 Alonzo.NativeScript (toLedgerTimelockScript script)
         in  Map.fromList
-                [ ( LApi.hashScript @Write.Conway ledgerScript
+                [ ( LApi.hashScript @era ledgerScript
                   , ledgerScript
                   )
                 | script <- allScripts
@@ -436,14 +433,14 @@ installScriptWitnessesConway sws tx =
 
     attachReferenceScript
         :: Maybe (Script KeyHash)
-        -> StrictSeq (Write.TxOut Write.Conway)
-        -> StrictSeq (Write.TxOut Write.Conway)
+        -> StrictSeq (Write.TxOut era)
+        -> StrictSeq (Write.TxOut era)
     attachReferenceScript Nothing outs = outs
     attachReferenceScript (Just script) outs =
         case outs of
             StrictSeq.Empty -> outs
             firstOut StrictSeq.:<| rest ->
-                let scriptVal :: Alonzo.AlonzoScript Write.Conway
+                let scriptVal :: Alonzo.AlonzoScript era
                     scriptVal =
                         Alonzo.NativeScript
                             (toLedgerTimelockScript script)
