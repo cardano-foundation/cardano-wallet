@@ -16,7 +16,7 @@ import Cardano.Address.KeyHash
 import Cardano.Address.Script
     ( Script (..)
     )
-import Cardano.Crypto.Hash (hashToBytes)
+import Cardano.Crypto.Hash (castHash, hashToBytes)
 import Cardano.Ledger.Allegra.Scripts
     ( Timelock
     )
@@ -27,11 +27,13 @@ import Cardano.Ledger.Api
 import Cardano.Ledger.Babbage
     ( BabbageEra
     )
+import Cardano.Ledger.BaseTypes (StrictMaybe (SNothing))
 import Cardano.Ledger.Credential
     ( Credential (KeyHashObj, ScriptHashObj)
     )
 import Cardano.Ledger.Dijkstra.Scripts
-    ( pattern RequireGuard
+    ( evalDijkstraNativeScript
+    , pattern RequireGuard
     )
 import Cardano.Slotting.Slot
     ( SlotNo (..)
@@ -209,6 +211,7 @@ import qualified Data.ByteString as BS
 import qualified Data.Map.Strict as Map
 import qualified Data.Sequence.Strict as StrictSeq
 import qualified Data.Set as Set
+import qualified GHC.Exts as Exts
 
 spec :: Spec
 spec = describe "Cardano.Wallet.Primitive.Ledger.ConvertSpec"
@@ -279,6 +282,31 @@ spec = describe "Cardano.Wallet.Primitive.Ledger.ConvertSpec"
                     $ \d ->
                         toDijkstraWalletScript (const Unknown) d
                             === Right (toWalletScript (const Unknown) (toConwayCounterpart d))
+
+                it "distinguishes key and script guards with identical hash bytes"
+                    $ property
+                    $ \(Hashes.ScriptHash h) ->
+                        let key = KeyHashObj (Keys.KeyHash (castHash h))
+                            script = ScriptHashObj (Hashes.ScriptHash h)
+                            k = RequireGuard @DijkstraEra key
+                            s = RequireGuard @DijkstraEra script
+                            both = LedgerScripts.RequireMOf 2 (StrictSeq.fromList [k, s])
+                            valid guards =
+                                evalDijkstraNativeScript @DijkstraEra
+                                    Set.empty
+                                    (LedgerApi.ValidityInterval SNothing SNothing)
+                                    (Exts.fromList guards)
+                        in  conjoin
+                                [ valid [key] k === True
+                                , valid [script] s === True
+                                , valid [] k === False
+                                , valid [key] s === False
+                                , valid [script] k === False
+                                , valid [key, script] both === True
+                                , valid [script] both === False
+                                , toDijkstraWalletScript (const Unknown) both
+                                    === Left (RequireSomeOf 2 [guardLeaf k, guardLeaf s])
+                                ]
 
                 it "retains both guard credential kinds under a nested threshold"
                     $ property
