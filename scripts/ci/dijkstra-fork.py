@@ -9,6 +9,7 @@ import argparse
 from contextlib import contextmanager
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
+from fractions import Fraction
 import json
 import os
 from pathlib import Path
@@ -16,11 +17,12 @@ import shutil
 import signal
 import socket
 import subprocess as sp
+import sys
 import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
-FORK_EPOCH = 4
+FORK_EPOCH = 7
 
 
 def free_port():
@@ -39,9 +41,25 @@ def stop(process):
             process.wait()
 
 
+def query(work, *args):
+    raw = sp.check_output(
+        [
+            "cardano-cli",
+            "query",
+            *args,
+            "--testnet-magic",
+            "42",
+            "--socket-path",
+            work / "node.socket",
+        ],
+        timeout=15,
+    )
+    return json.loads(raw, parse_float=Fraction)
+
+
 def check_fork(work, cluster):
     node = work / "node.socket"
-    deadline = time.monotonic() + 150
+    deadline = time.monotonic() + 240
     last = None
     advances = 0
     while time.monotonic() < deadline:
@@ -50,20 +68,7 @@ def check_fork(work, cluster):
             raise RuntimeError(f"local-cluster exited with {cluster.returncode}")
         if not node.exists():
             continue
-        tip = json.loads(
-            sp.check_output(
-                [
-                    "cardano-cli",
-                    "query",
-                    "tip",
-                    "--testnet-magic",
-                    "42",
-                    "--socket-path",
-                    node,
-                ],
-                timeout=10,
-            )
-        )
+        tip = query(work, "tip")
         if not tip.get("block"):
             continue
         expected = "Conway" if tip["epoch"] < FORK_EPOCH else "Dijkstra"
@@ -101,19 +106,12 @@ def api(port, path, body=None):
 def fund(work, address):
     faucet = work / "configs/faucet-addrs/faucet99"
     network = ["--testnet-magic", "42", "--socket-path", work / "node.socket"]
-    utxo = json.loads(
-        sp.check_output(
-            [
-                "cardano-cli",
-                "query",
-                "utxo",
-                *network,
-                "--output-json",
-                "--address",
-                faucet.with_suffix(".addr").read_text().strip(),
-            ],
-            timeout=10,
-        )
+    utxo = query(
+        work,
+        "utxo",
+        "--output-json",
+        "--address",
+        faucet.with_suffix(".addr").read_text().strip(),
     )
     (txin,) = utxo
     tx = ["cardano-cli", "conway", "transaction"]
@@ -150,9 +148,22 @@ def fund(work, address):
         check=True,
         timeout=10,
     )
-    sp.run(
-        [*tx, "submit", *network, "--tx-file", work / "signed"], check=True, timeout=10
-    )
+    # Retry only bootstrap funding if the relay lost it before inclusion.
+    # Reuse the exact signed bytes so the transaction ID cannot change.
+    submit = [*tx, "submit", *network, "--tx-file", work / "signed"]
+    sp.run(submit, check=True, timeout=10)
+    for _ in range(5):
+        time.sleep(5)
+
+        if not query(work, "utxo", "--output-json", "--tx-in", txin):
+            break
+        if query(work, "tx-mempool", "info")["numberOfTxs"] == 0:
+            print("Faucet input unspent and relay mempool empty, resubmitting funding")
+            result = sp.run(submit, timeout=10)
+            if result.returncode and query(
+                work, "utxo", "--output-json", "--tx-in", txin
+            ):
+                result.check_returncode()
     return json.loads(
         sp.check_output(
             [*tx, "txid", "--tx-file", work / "signed"], text=True, timeout=10
@@ -213,7 +224,7 @@ def check_wallet(work, cluster, payments):
         "passphrase": "local-cluster-only",
     }
 
-    def pay(port):
+    def sign_payment(port):
         recipient = (work / "configs/faucet-addrs/faucet99.addr").read_text().strip()
         body = {
             "payments": [
@@ -221,33 +232,65 @@ def check_wallet(work, cluster, payments):
                     "address": recipient,
                     "amount": {"quantity": 3000000, "unit": "lovelace"},
                 }
-            ],
-            "passphrase": account["passphrase"],
+            ]
         }
-        return api(port, path + "/transactions", body)["id"]
+        unsigned = api(port, path + "/transactions-construct", body)
+        if unsigned["fee"]["quantity"] <= 0 or not unsigned["coin_selection"]["change"]:
+            raise RuntimeError("Missing fee or change")
+        signed = api(
+            port,
+            path + "/transactions-sign",
+            {
+                "passphrase": account["passphrase"],
+                "transaction": unsigned["transaction"],
+                "encoding": "base16",
+            },
+        )
+        return signed["transaction"]
+
+    def pay(port):
+        signed = sign_payment(port)
+        return api(port, path + "/transactions-submit", {"transaction": signed})["id"]
+
+    def proxy(port, signed, *, reject=False):
+        request = Request(
+            f"http://127.0.0.1:{port}/v2/proxy/transactions",
+            data=bytes.fromhex(signed),
+            headers={"Content-Type": "application/octet-stream"},
+        )
+        try:
+            with urlopen(request, timeout=15) as result:
+                if reject or result.status != 202:
+                    raise RuntimeError(f"Unexpected proxy result {result.status}")
+                return json.load(result)["id"]
+        except HTTPError as exc:
+            body = json.load(exc)
+            if (
+                not reject
+                or exc.code != 403
+                or body.get("code") != "rejected_by_core_node"
+            ):
+                raise RuntimeError(
+                    f"Unexpected proxy failure {exc.code}: {body}"
+                ) from exc
+            print("Node rejected the spent transaction with HTTP 403")
 
     def compare_utxo(port, state):
         addresses = api(port, path + "/addresses?state=used")
         if not addresses:
             raise RuntimeError("Missing used addresses")
-        node = json.loads(
-            sp.check_output(
-                [
-                    "cardano-cli",
-                    "query",
-                    "utxo",
-                    "--testnet-magic",
-                    "42",
-                    "--socket-path",
-                    work / "node.socket",
-                    "--output-json",
-                    *(arg for item in addresses for arg in ("--address", item["id"])),
-                ],
-                timeout=15,
-            )
+        node = query(
+            work,
+            "utxo",
+            "--output-json",
+            *(arg for item in addresses for arg in ("--address", item["id"])),
         )
         expected = sorted(out["value"]["lovelace"] for out in node.values())
         snapshot = api(port, path + "/utxo")["entries"]
+        if any(out["assets"] for out in snapshot) or any(
+            set(out["value"]) != {"lovelace"} for out in node.values()
+        ):
+            raise RuntimeError("Unexpected assets in the ADA-only fixture")
         actual = sorted(out["ada"]["quantity"] for out in snapshot)
         if (
             not expected
@@ -257,26 +300,47 @@ def check_wallet(work, cluster, payments):
             raise RuntimeError(f"UTxO mismatch: {expected} {actual} {state['balance']}")
         return sorted(node.items())
 
+    def compare_parameters(port):
+        params = api(port, "network/parameters")
+        ledger = query(work, "protocol-parameters")
+        expected = {
+            "desired_pool_number": ledger["stakePoolTargetNum"],
+            "maximum_collateral_input_count": ledger["maxCollateralInputs"],
+            "minimum_collateral_percentage": ledger["collateralPercentage"],
+            "maximum_token_bundle_size": {
+                "quantity": ledger["maxValueSize"],
+                "unit": "byte",
+            },
+        }
+        for field, value in expected.items():
+            if params[field] != value:
+                raise RuntimeError(f"{field}: wallet {params[field]}, node {value}")
+        for field, raw in [
+            ("memory_unit_price", "priceMemory"),
+            ("step_price", "priceSteps"),
+        ]:
+            ratio = params["execution_unit_prices"][field]
+            amount = (
+                Fraction(ratio["numerator"], ratio["denominator"])
+                if isinstance(ratio, dict)
+                else Fraction(str(ratio))
+            )
+            if amount != ledger["executionUnitPrices"][raw]:
+                raise RuntimeError(
+                    f"{field}: wallet {ratio}, node {ledger['executionUnitPrices'][raw]}"
+                )
+        print("Protocol parameters matched", ledger["protocolVersion"])
+        return params
+
     def synced(port, era, txid):
         deadline = time.monotonic() + 135
         while time.monotonic() < deadline:
             time.sleep(0.5)
             info = api(port, "network/information")
             state = api(port, path)
-            tip = json.loads(
-                sp.check_output(
-                    [
-                        "cardano-cli",
-                        "query",
-                        "tip",
-                        "--testnet-magic",
-                        "42",
-                        "--socket-path",
-                        work / "node.socket",
-                    ],
-                    timeout=10,
-                )
-            )
+            tip = query(work, "tip")
+            if era == "Conway" and tip.get("era") == "Dijkstra":
+                raise RuntimeError(f"Missed pre-fork confirmation for {txid}")
             if (
                 not tip.get("block")
                 or tip["era"] != era
@@ -297,11 +361,14 @@ def check_wallet(work, cluster, payments):
             history = api(port, path + "/transactions")
             if not any(t["id"] == txid and t["status"] == "in_ledger" for t in history):
                 continue
+            indexed = compare_utxo(port, state)
+            if not any(key.startswith(txid + "#") for key, _ in indexed):
+                raise RuntimeError(f"No ledger output for {txid}")
             print("Wallet matched", era, tip["block"], tip["slot"], txid, flush=True)
             return (
                 state["balance"],
                 sorted(t["id"] for t in history),
-                compare_utxo(port, state),
+                indexed,
             )
         raise TimeoutError(f"Wallet failed to follow {era}")
 
@@ -315,15 +382,19 @@ def check_wallet(work, cluster, payments):
     with wallet(work, "continuous", "original") as port:
         path = "wallets/" + api(port, "wallets", account)["id"]
         address = api(port, path + "/addresses")[0]["id"]
-        while api(port, "network/information")["node_tip"]["height"]["quantity"] < 15:
+        # Allow the relay to establish transaction propagation to the pools.
+        # Chain sync can be ready much earlier than the first outbound peer.
+        while api(port, "network/information")["node_tip"]["height"]["quantity"] < 140:
             if time.monotonic() > startup:
                 raise TimeoutError("No blocks before funding")
             time.sleep(0.5)
         txid = fund(work, address)
         before = synced(port, "Conway", txid)
+        compare_parameters(port)
         if payments:
             txid = pay(port)
             before = synced(port, "Conway", txid)
+            crossing = sign_payment(port)
         with wallet(work, "before", "resumed") as other:
             api(other, "wallets", account)
             if synced(other, "Conway", txid) != before:
@@ -331,13 +402,16 @@ def check_wallet(work, cluster, payments):
         check_fork(work, cluster)
         if synced(port, "Dijkstra", txid) != before:
             raise RuntimeError("Continuous wallet changed at fork")
-        params = api(port, "network/parameters")
+        params = compare_parameters(port)
         if params["eras"]["dijkstra"]["epoch_number"] != FORK_EPOCH:
             raise RuntimeError(params["eras"])
         if payments:
+            cross_id = proxy(port, crossing)
+            synced(port, "Dijkstra", cross_id)
+            proxy(port, crossing, reject=True)
             txid = pay(port)
             after = synced(port, "Dijkstra", txid)
-            if set(after[1]) != {*before[1], txid}:
+            if set(after[1]) != {*before[1], cross_id, txid}:
                 raise RuntimeError("Unexpected post-fork history")
         else:
             after = before
@@ -349,7 +423,48 @@ def check_wallet(work, cluster, payments):
                 raise RuntimeError(f"{name} changed balance or history")
 
 
-def run(work, with_wallet, payments, backend):
+def run_envelope_node(args):
+    """Migrate each generated node config after local-cluster patches it."""
+    node = os.environ["FORK_NODE_EXE"]
+    if args[0] == "run":
+        index = args.index("--config") + 1
+        config = Path(args[index])
+        # local-cluster removes genesis hashes when it generates a flat file.
+        # The versioned format requires hashes of the actual generated files.
+        flat = config.read_text() + "\n"
+        for era in ("Byron", "Shelley", "Alonzo", "Conway", "Dijkstra"):
+            genesis = config.parent.parent / f"{era.lower()}-genesis.json"
+            command = (
+                ["byron", "genesis", "print-genesis-hash", "--genesis-json"]
+                if era == "Byron"
+                else ["hash", "genesis-file", "--genesis"]
+            )
+            digest = sp.check_output(
+                ["cardano-cli", *command, genesis], text=True, timeout=15
+            ).strip()
+            flat += f"{era}GenesisHash: {digest}\n"
+        hashed = config.with_suffix(".hashed.yaml")
+        hashed.write_text(flat)
+        versioned = config.with_suffix(".v2.yaml")
+        versioned.write_bytes(
+            sp.check_output([node, "config", "migrate", hashed], timeout=15)
+        )
+        args[index] = str(versioned)
+    os.execv(node, [node, *args])
+
+
+def run(work, with_wallet, payments, backend, envelope):
+    env = os.environ.copy()
+    if envelope:
+        node = shutil.which("cardano-node")
+        if not node:
+            raise RuntimeError("Missing cardano-node")
+        env["FORK_NODE_EXE"] = node
+        wrapper = work / "cardano-node"
+        shutil.copyfile(__file__, wrapper)
+        wrapper.chmod(0o700)
+        env["PATH"] = str(work) + os.pathsep + env["PATH"]
+
     configs = work / "configs"
     shutil.copytree(ROOT / "lib/local-cluster/test/data/cluster-configs", configs)
     config = configs / "node-config.json"
@@ -387,6 +502,7 @@ def run(work, with_wallet, payments, backend):
                 free_port(),
             ],
             start_new_session=True,
+            env=env,
             stdout=out,
             stderr=sp.STDOUT,
         )
@@ -395,6 +511,13 @@ def run(work, with_wallet, payments, backend):
                 check_wallet(work, cluster, payments)
             else:
                 check_fork(work, cluster)
+            if envelope:
+                files = list((work / "cluster").glob("*/*.v2.yaml"))
+                if not files or any(
+                    "Version: 2" not in p.read_text().splitlines() for p in files
+                ):
+                    raise RuntimeError("Missing V2 node configuration")
+                print("Verified V2 config files", len(files))
         except Exception:
             for path in (
                 log,
@@ -409,12 +532,19 @@ def run(work, with_wallet, payments, backend):
 
 
 if __name__ == "__main__":
+    if Path(sys.argv[0]).name == "cardano-node":
+        run_envelope_node(sys.argv[1:])
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--envelope",
+        action="store_true",
+        help="Run every node with the versioned config envelope",
+    )
     parser.add_argument("--wallet", action="store_true")
     parser.add_argument("--payments", action="store_true")
     parser.add_argument(
         "--ledger-db", choices=["V2InMemory", "V2LSM"], default="V2InMemory"
     )
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="fork-", dir="/tmp") as directory:
-        run(Path(directory), args.wallet, args.payments, args.ledger_db)
+    with tempfile.TemporaryDirectory(prefix="fork-") as directory:
+        run(Path(directory), args.wallet, args.payments, args.ledger_db, args.envelope)
