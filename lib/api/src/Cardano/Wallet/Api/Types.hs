@@ -3284,9 +3284,28 @@ instance FromJSON XPubOrSelf where
                 else
                     fail "'self' is expected."
 
+-- Preserve the upstream canonical spelling check. The wallet also limits
+-- indices to one byte, including references without an assigned public key.
+checkCosigner :: Cosigner -> Aeson.Parser ()
+checkCosigner (Cosigner ix) =
+    when (ix > 255)
+        $ fail "Cosigner number should be between '0' and '255'"
+
+parseCosignerKey :: Aeson.Key -> Aeson.Parser Cosigner
+parseCosignerKey key = do
+    c <- parseJSON $ String $ Aeson.toText key
+    checkCosigner c
+    pure c
+
+parseSharedScript :: Aeson.Value -> Aeson.Parser (Script Cosigner)
+parseSharedScript value = do
+    script <- parseJSON value
+    mapM_ checkCosigner $ CA.foldScript (:) [] script
+    pure script
+
 instance FromJSON ApiScriptTemplateEntry where
     parseJSON = withObject "ApiScriptTemplateEntry" $ \o -> do
-        template' <- parseJSON <$> o .: "template"
+        template' <- parseSharedScript <$> o .: "template"
         cosigners' <- parseCosignerPairs <$> o .: "cosigners"
         (ApiScriptTemplateEntry . Map.fromList <$> cosigners') <*> template'
       where
@@ -3294,10 +3313,7 @@ instance FromJSON ApiScriptTemplateEntry where
             case Aeson.toList o of
                 [] -> fail "Cosigners object array should not be empty"
                 cs -> for (reverse cs) $ \(numTxt, str) -> do
-                    cosigner' <-
-                        parseJSON @Cosigner
-                            $ String
-                            $ Aeson.toText numTxt
+                    cosigner' <- parseCosignerKey numTxt
                     xpubOrSelf <- parseJSON str
                     pure (cosigner', xpubOrSelf)
 
@@ -3332,7 +3348,7 @@ instance ToJSON ApiScriptTemplate where
 
 instance FromJSON ApiScriptTemplate where
     parseJSON = withObject "ApiScriptTemplate" $ \o -> do
-        template' <- parseJSON <$> o .: "template"
+        template' <- parseSharedScript <$> o .: "template"
         cosigners' <- parseCosignerPairs <$> o .: "cosigners"
         scriptTemplate <-
             (CA.ScriptTemplate . Map.fromList <$> cosigners')
@@ -3347,10 +3363,7 @@ instance FromJSON ApiScriptTemplate where
             case Aeson.toList o of
                 [] -> fail "Cosigners object array should not be empty"
                 cs -> for (reverse cs) $ \(numTxt, str) -> do
-                    cosigner' <-
-                        parseJSON @Cosigner
-                            $ String
-                            $ Aeson.toText numTxt
+                    cosigner' <- parseCosignerKey numTxt
                     xpub <- parseXPub str
                     pure (cosigner', xpub)
 
