@@ -53,7 +53,7 @@ index-state: 2026-09-29T11:48:37Z
 
 index-state:
   , hackage.haskell.org 2026-09-29T11:48:37Z
-  , cardano-haskell-packages 2026-11-05T22:55:22Z
+  , cardano-haskell-packages 2026-12-08T17:20:28Z
 
 packages:
   lib/address-derivation-discovery
@@ -125,8 +125,8 @@ source-repository-package
 source-repository-package
   type: git
   location: https://github.com/cardano-foundation/cardano-ledger-read
-  tag: 357b323fcb326f1f3c799ffcd5d0aa471d1175d4
-  --sha256: 1lr8ddpqpnjzagkpyiyx2s8wjg8xkwqa8ia4z7ssqk5pzv5m5qdi
+  tag: 05caab62bceba742445d74480e15d94fd1732e6a
+  --sha256: 0wabbm6ggfhw8yfxp35bn9wswiqv8gmfkswf9c845mx8ina2kq1h
 
 -- END cardano-ledger-read
 --------------------------------------------------------------------------------
@@ -137,8 +137,8 @@ source-repository-package
 source-repository-package
   type: git
   location: https://github.com/cardano-foundation/cardano-balance-transaction
-  tag: bac38f1df8bab9c898d4b42ea1a9540b99506494
-  --sha256: 1cjwffzvj063jmcavmsy0ll2wpkysylipy2arwwck4h3pd0qi9zn
+  tag: 2586053b4dd1ee601369eebcdb64129195c416e0
+  --sha256: 1ph6inp7w0hxr5mx4ld7spv5gmi6gd30qshma8ricv7sy2vdk84j
 
 -- END cardano-balance-tx
 --------------------------------------------------------------------------------
@@ -171,12 +171,19 @@ constraints:
   , delta-types ==1.0.0.0
   , delta-store ==1.0.0.0
 
-  -- Cardano Node 11.2.1 dependencies:
+  -- Keep the 11.1.3 wallet floors where the node freeze resolves older libraries.
+  , ansi-wl-pprint >=1.1.1
+  , prettyprinter >=1.7.2
+  , prettyprinter-ansi-terminal >=1.1.4
+  , prettyprinter-compat-ansi-wl-pprint >=1.1.1
+  , tree-diff >=0.4.1
+
+  -- Cardano Node 11.2.4 dependencies:
   , cardano-api ==11.12.0.0
   , cardano-binary ==1.9.1.0
   , cardano-cli ==11.7.0.0
   , cardano-crypto ==1.4.0
-  , cardano-crypto-class ==2.6.0.0
+  , cardano-crypto-class ==2.6.0.1
   , cardano-crypto-praos ==2.2.4.0
   , cardano-crypto-wrapper ==1.8.0.0
   , cardano-data ==1.4.0.0
@@ -186,7 +193,7 @@ constraints:
   , cardano-ledger-babbage ==1.15.0.1
   , cardano-ledger-binary ==1.10.1.0
   , cardano-ledger-byron ==1.3.0.0
-  , cardano-ledger-conway ==1.24.0.1
+  , cardano-ledger-conway ==1.24.0.2
   , cardano-ledger-core ==1.23.0.0
   , cardano-ledger-mary ==1.11.1.1
   , cardano-ledger-shelley ==1.20.0.1
@@ -194,13 +201,13 @@ constraints:
   , cardano-protocol-tpraos ==1.6.0.1
   , cardano-slotting ==0.2.2.0
   , cardano-strict-containers ==0.1.6.0
-  , cardano-diffusion ==1.3.0.1
+  , cardano-diffusion ==1.4.1.0
   , io-classes ==1.8.0.1
   , io-classes -asserts
-  , ouroboros-consensus ==5.4.0.0
-  , ouroboros-network ==2.0.0.0
+  , ouroboros-consensus ==5.5.0.0
+  , ouroboros-network ==2.1.1.0
   , typed-protocols ==1.2.2.0
-  , network-mux ==1.0.0.0
+  , network-mux ==1.2.0.0
   , io-sim ==1.8.0.1
   , cardano-ledger-dijkstra ==0.5.0.0
   , small-steps ==1.2.0.0
@@ -210,7 +217,7 @@ constraints:
   , plutus-ledger-api ==1.71.0.0
   , plutus-tx ==1.71.0.0
 
-  -- Keep the TLS chain current. Nothing in the cardano-node 11.2.1 pin set
+  -- Keep the TLS chain current. Nothing in the cardano-node 11.2.4 pin set
   -- requires an old tls, but with no lower bound the solver settled on
   -- tls-1.9.0 + warp-tls-3.4.9, whose server side cannot negotiate a cipher
   -- with a modern client (DRep WorkerSpec HTTPS tests fail with
@@ -219,8 +226,9 @@ constraints:
   -- 2.2 is the exact floor that excludes warp-tls-3.4.9, which declares
   -- tls >= 1.7 && < 2.2 and is what makes the downgrade reachable at all.
   -- A looser ">= 2" would still admit warp-tls-3.4.9 with tls-2.0/2.1.
-  -- With the cardano-node 11.2.1 pin set this resolves to tls-2.4.6.
-  , tls >= 2.2
+  -- With the cardano-node 11.2.4 pin set this resolves to tls-2.4.6.
+  -- Review the next major API series before advancing the index again.
+  , tls >= 2.2 && < 2.5
 
 -- Related to: https://github.com/haskell/cabal/issues/8554
 if impl(ghc == 8.10.7)
