@@ -14,6 +14,8 @@
                 "epoch_number": 9665,
                 "epoch_start_time": "1883-02-22T15:00:33Z"
             },
+            "conway": null,
+            "dijkstra": null,
             "mary": {
                 "epoch_number": 164,
                 "epoch_start_time": "1889-05-20T20:00:00Z"
@@ -40,6 +42,8 @@
                 "epoch_number": 146,
                 "epoch_start_time": "1881-06-28T22:00:00Z"
             },
+            "conway": null,
+            "dijkstra": null,
             "mary": null,
             "shelley": null
         },
@@ -57,6 +61,8 @@
                 "epoch_number": 12429,
                 "epoch_start_time": "1883-03-01T07:43:27.108986128873Z"
             },
+            "conway": null,
+            "dijkstra": null,
             "mary": {
                 "epoch_number": 8306,
                 "epoch_start_time": "1885-12-25T01:16:02.970163527808Z"
@@ -83,6 +89,8 @@
                 "epoch_number": 4942,
                 "epoch_start_time": "1896-01-26T13:38:52Z"
             },
+            "conway": null,
+            "dijkstra": null,
             "mary": {
                 "epoch_number": 4094,
                 "epoch_start_time": "1897-04-23T03:31:42Z"
@@ -109,6 +117,8 @@
                 "epoch_number": 10642,
                 "epoch_start_time": "1896-07-22T09:00:00Z"
             },
+            "conway": null,
+            "dijkstra": null,
             "mary": {
                 "epoch_number": 1724,
                 "epoch_start_time": "1902-01-06T04:52:10Z"
@@ -129,6 +139,8 @@
                 "epoch_start_time": "1901-11-17T18:10:46.482359056364Z"
             },
             "byron": null,
+            "conway": null,
+            "dijkstra": null,
             "mary": {
                 "epoch_number": 12065,
                 "epoch_start_time": "1859-04-20T22:00:00Z"
@@ -152,6 +164,8 @@
                 "epoch_number": 4266,
                 "epoch_start_time": "1879-03-06T18:00:00Z"
             },
+            "conway": null,
+            "dijkstra": null,
             "mary": {
                 "epoch_number": 8852,
                 "epoch_start_time": "1877-10-12T14:09:31Z"
@@ -172,6 +186,8 @@
                 "epoch_number": 13279,
                 "epoch_start_time": "1869-11-03T06:11:52Z"
             },
+            "conway": null,
+            "dijkstra": null,
             "mary": {
                 "epoch_number": 12395,
                 "epoch_start_time": "1906-04-09T19:00:00Z"
@@ -198,6 +214,8 @@
                 "epoch_number": 7628,
                 "epoch_start_time": "1866-07-24T07:27:40Z"
             },
+            "conway": null,
+            "dijkstra": null,
             "mary": null,
             "shelley": null
         },
@@ -212,6 +230,8 @@
                 "epoch_start_time": "1868-07-01T15:00:00Z"
             },
             "byron": null,
+            "conway": null,
+            "dijkstra": null,
             "mary": {
                 "epoch_number": 13255,
                 "epoch_start_time": "1894-11-20T23:00:00Z"

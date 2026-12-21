@@ -959,6 +959,7 @@ maximumCollateralInputCountByEra = \case
     ApiAlonzo -> 3
     ApiBabbage -> 3
     ApiConway -> 3
+    ApiDijkstra -> 3
 
 minimumCollateralPercentageByEra :: ApiEra -> Natural
 minimumCollateralPercentageByEra = \case
@@ -970,6 +971,7 @@ minimumCollateralPercentageByEra = \case
     ApiAlonzo -> 150
     ApiBabbage -> 150
     ApiConway -> 150
+    ApiDijkstra -> 150
 
 --
 -- Helpers

@@ -716,6 +716,7 @@ import qualified Cardano.Wallet.Api.Types as Api
 import qualified Cardano.Wallet.Api.Types.Amount as ApiAmount
 import qualified Cardano.Wallet.Api.Types.Era as ApiEra
     ( fromAnyCardanoEra
+    , fromReadEra
     , toAnyCardanoEra
     )
 import qualified Cardano.Wallet.Api.Types.WalletAssets as ApiWalletAssets
@@ -931,6 +932,14 @@ spec = do
         jsonTest @(ApiT DRep)
         jsonTest @ApiRestorationMode
 
+    it
+        "reports Dijkstra consistently through both era conversions and JSON"
+        $ do
+            ApiEra.fromReadEra (Read.EraValue Read.Dijkstra)
+                `shouldBe` ApiDijkstra
+            ApiEra.fromAnyCardanoEra (Cardano.AnyCardanoEra Cardano.DijkstraEra)
+                `shouldBe` ApiDijkstra
+            Aeson.encode ApiDijkstra `shouldBe` "\"dijkstra\""
     it "Round trip between types `ApiEra` and `AnyCardanoEra`"
         $ property
         $ \era -> ApiEra.fromAnyCardanoEra (ApiEra.toAnyCardanoEra era) === era

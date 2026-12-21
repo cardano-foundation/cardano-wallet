@@ -2413,6 +2413,7 @@ components:
         - alonzo
         - babbage
         - conway
+        - dijkstra
 
     NetworkInfo: &NetworkInfo
       type: object
@@ -2468,6 +2469,7 @@ components:
         alonzo: *nullableEpochInfo
         babbage: *nullableEpochInfo
         conway: *nullableEpochInfo
+        dijkstra: *nullableEpochInfo
       description: |
 
         If and when each era started or will start.

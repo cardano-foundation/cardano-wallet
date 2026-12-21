@@ -97,6 +97,8 @@ protocolParamsLegacy = do
             <*> LSQry (QueryAnytimeMary GetEraStart)
             <*> LSQry (QueryAnytimeAlonzo GetEraStart)
             <*> LSQry (QueryAnytimeBabbage GetEraStart)
+            <*> LSQry (QueryAnytimeConway GetEraStart)
+            <*> LSQry (QueryAnytimeDijkstra GetEraStart)
 
     Read.EraValue pparams <- protocolParams
     pure $ primitiveProtocolParameters eraBounds pparams

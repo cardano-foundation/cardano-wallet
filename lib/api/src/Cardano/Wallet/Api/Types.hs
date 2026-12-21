@@ -1487,6 +1487,8 @@ data ApiEraInfo = ApiEraInfo
     , mary :: !(Maybe EpochInfo)
     , alonzo :: !(Maybe EpochInfo)
     , babbage :: !(Maybe EpochInfo)
+    , conway :: !(Maybe EpochInfo)
+    , dijkstra :: !(Maybe EpochInfo)
     }
     deriving (Eq, Generic, Show)
 
@@ -1502,8 +1504,20 @@ toApiNetworkParameters (NetworkParameters gp sp pp) toEpochInfo = do
     mary <- traverse toEpochInfo (pp ^. #eras . #mary)
     alonzo <- traverse toEpochInfo (pp ^. #eras . #alonzo)
     babbage <- traverse toEpochInfo (pp ^. #eras . #babbage)
+    conway <- traverse toEpochInfo (pp ^. #eras . #conway)
+    dijkstra <- traverse toEpochInfo (pp ^. #eras . #dijkstra)
 
-    let apiEras = ApiEraInfo{byron, shelley, allegra, mary, alonzo, babbage}
+    let apiEras =
+            ApiEraInfo
+                { byron
+                , shelley
+                , allegra
+                , mary
+                , alonzo
+                , babbage
+                , conway
+                , dijkstra
+                }
 
     return
         ApiNetworkParameters
