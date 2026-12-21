@@ -19,7 +19,7 @@ permissions:
 jobs:
   closure-ratchet:
     name: cardano-api closure ratchet
-    runs-on: nix-enabled-runners
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v6

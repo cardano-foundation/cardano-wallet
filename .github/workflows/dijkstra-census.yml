@@ -30,7 +30,7 @@ permissions:
 jobs:
   census:
     name: "Dijkstra Stub Census"
-    runs-on: nix-enabled-runners
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v6
