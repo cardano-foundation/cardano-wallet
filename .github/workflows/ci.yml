@@ -511,6 +511,13 @@ jobs:
         include:
           - name: "Docker Mainnet Boot Sync"
             dir: run/mainnet/docker
+            backend: V2InMemory
+            timeout: 600
+            status: syncing
+
+          - name: "Docker Mainnet Boot Sync (V2LSM)"
+            dir: run/mainnet/docker
+            backend: V2LSM
             timeout: 600
             status: syncing
 
@@ -540,6 +547,26 @@ jobs:
 
       - name: Load image
         run: docker load < artifacts/docker-image.tgz
+
+      - name: Check packaged mainnet config and select LedgerDB
+        if: matrix.backend
+        working-directory: ${{ matrix.dir }}
+        env:
+          BACKEND: ${{ matrix.backend }}
+        run: |
+          container=$(docker create "cardanofoundation/cardano-wallet:$WALLET_TAG")
+          trap 'docker rm "$container" >/dev/null' EXIT
+          docker cp -L "$container:/configs/cardano/mainnet/config.json" packaged.json
+          jq -e '.LedgerDB.Backend == "V2InMemory"' packaged.json
+          if [[ "$BACKEND" == V2LSM ]]; then
+            jq '.LedgerDB.Backend = "V2LSM"' packaged.json > lsm.json
+            cat > docker-compose.override.yml <<'EOF'
+          services:
+            cardano-node:
+              volumes:
+                - ./lsm.json:/configs/cardano/mainnet/config.json:ro
+          EOF
+          fi
 
       - name: Run boot sync
         working-directory: ${{ matrix.dir }}
