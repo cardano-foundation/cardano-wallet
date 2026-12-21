@@ -125,7 +125,7 @@ source-repository-package
 source-repository-package
   type: git
   location: https://github.com/cardano-foundation/cardano-ledger-read
-  tag: 05caab62bceba742445d74480e15d94fd1732e6a
+  tag: 640baf492aa7b312d12dd535c358a29c2cecb99b
   --sha256: 0wabbm6ggfhw8yfxp35bn9wswiqv8gmfkswf9c845mx8ina2kq1h
 
 -- END cardano-ledger-read
@@ -137,7 +137,7 @@ source-repository-package
 source-repository-package
   type: git
   location: https://github.com/cardano-foundation/cardano-balance-transaction
-  tag: 2586053b4dd1ee601369eebcdb64129195c416e0
+  tag: 85a41f65195ea7849279f2f56ed975aa40b5d65e
   --sha256: 1ph6inp7w0hxr5mx4ld7spv5gmi6gd30qshma8ricv7sy2vdk84j
 
 -- END cardano-balance-tx
