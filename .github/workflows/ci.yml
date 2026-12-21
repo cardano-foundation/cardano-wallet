@@ -515,7 +515,7 @@ jobs:
             timeout: 600
             status: syncing
 
-          - name: "Docker Mainnet Boot Sync (V2LSM)"
+          - name: "Docker Wallet Mainnet Boot Sync (V2LSM host node)"
             dir: run/mainnet/docker
             backend: V2LSM
             timeout: 600
@@ -556,15 +556,17 @@ jobs:
         run: |
           container=$(docker create "cardanofoundation/cardano-wallet:$WALLET_TAG")
           trap 'docker rm "$container" >/dev/null' EXIT
-          docker cp -L "$container:/configs/cardano/mainnet/config.json" packaged.json
-          jq -e '.LedgerDB.Backend == "V2InMemory"' packaged.json
+          mkdir packaged
+          docker cp -L "$container:/configs/cardano/mainnet/." packaged/
+          jq -e '.LedgerDB.Backend == "V2InMemory"' packaged/config.json
           if [[ "$BACKEND" == V2LSM ]]; then
-            jq '.LedgerDB.Backend = "V2LSM"' packaged.json > lsm.json
+            jq '.LedgerDB.Backend = "V2LSM"' packaged/config.json > packaged/lsm.json
+            # Docker denies io_uring_setup. Run the pinned node on the
+            # runner and share its socket with the packaged wallet.
             cat > docker-compose.override.yml <<'EOF'
           services:
             cardano-node:
-              volumes:
-                - ./lsm.json:/configs/cardano/mainnet/config.json:ro
+              profiles: [container-node]
           EOF
           fi
 
@@ -580,6 +582,26 @@ jobs:
         run: |
           rm -rf "$BOOT_SYNC_DIR"
           mkdir -p "$NODE_DB" "$WALLET_DB" "$NODE_SOCKET_DIR"
+          if [[ "${{ matrix.backend }}" == V2LSM ]]; then
+            node=$(nix shell --quiet .#cardano-node -c bash -c 'command -v cardano-node')
+            "$node" run \
+              --config packaged/lsm.json --topology packaged/topology.json \
+              --socket-path "$NODE_SOCKET_DIR/node.socket" \
+              --database-path "$NODE_DB" >node.log 2>&1 &
+            node_pid=$!
+            stop_node() {
+              kill -INT "$node_pid" 2>/dev/null || true
+              wait "$node_pid" || true
+              tail -n 50 node.log
+            }
+            trap stop_node EXIT
+            for _ in {1..120}; do
+              kill -0 "$node_pid"
+              if [[ -S "$NODE_SOCKET_DIR/node.socket" ]]; then break; fi
+              sleep 1
+            done
+            test -S "$NODE_SOCKET_DIR/node.socket"
+          fi
           ./run.sh sync ${{ matrix.timeout }}
 
       - name: Cleanup boot sync
