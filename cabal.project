@@ -171,7 +171,7 @@ constraints:
   , delta-types ==1.0.0.0
   , delta-store ==1.0.0.0
 
-  -- Keep the 11.1.3 wallet floors where the node freeze resolves older libraries.
+  -- Keep the 11.1.3 wallet floors under GHC 9.12.3, matching the node dev shell.
   , ansi-wl-pprint >=1.1.1
   , prettyprinter >=1.7.2
   , prettyprinter-ansi-terminal >=1.1.4

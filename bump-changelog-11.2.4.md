@@ -6,8 +6,9 @@ explain the changes already required on the way from 11.1.3.
 
 ## Stable release pins
 
-A fresh `cabal freeze` of the tag with GHC 9.12.3 gives these changes
-from the wallet's 11.2.1 candidate.
+A fresh `cabal freeze` in the tag's own Nix shell (GHC 9.6.7) and a
+separate resolution with the wallet compiler (GHC 9.12.3) agree on the
+following changes from the wallet's 11.2.1 candidate.
 
 | Package | 11.2.1 | 11.2.4 |
 | --- | --- | --- |
@@ -18,8 +19,10 @@ from the wallet's 11.2.1 candidate.
 | ouroboros-network | 2.0.0.0 | 2.1.1.0 |
 | network-mux | 1.0.0.0 | 1.2.0.0 |
 
-The wallet retains `mempack` 0.2.1.0 from 11.1.3. The node freeze selects
-0.2.0.0. Hackage stays at 2026-09-29T11:48:37Z. CHaP advances to
+The node shell and the wallet both select `mempack` 0.2.1.0. Resolving
+the node project separately with GHC 9.12.3 selected 0.2.0.0.
+The requested Hackage index stays at 2026-09-29T11:48:37Z. Cabal used
+the preceding available state at 11:48:36Z in the node shell. CHaP advances to
 2026-12-08T17:20:28Z. Wallet and node share `301f921af954` on the CHaP
 `repo` branch, which includes the package archives. It and the node's
 index-only revision `37ce95077ba1` were generated from `a3b8a475f528`.
