@@ -247,6 +247,7 @@ test-suite unit
     Cardano.Wallet.DB.Store.WalletState.StoreSpec
     Cardano.Wallet.Delegation.ModelSpec
     Cardano.Wallet.DelegationSpec
+    Cardano.Wallet.DijkstraDelegationSpec
     Cardano.Wallet.DRep.LayerSpec
     Cardano.Wallet.DRep.MetadataSpec
     Cardano.Wallet.DRep.WorkerSpec

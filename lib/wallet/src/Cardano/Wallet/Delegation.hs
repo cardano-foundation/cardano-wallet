@@ -51,9 +51,6 @@ import Control.Monad
     ( forM_
     , when
     )
-import Data.Bifunctor
-    ( second
-    )
 import Data.Generics.Internal.VL.Lens
     ( view
     , (^.)
@@ -97,9 +94,8 @@ data VoteRequest
 {-----------------------------------------------------------------------------
     Join stake pool
 ------------------------------------------------------------------------------}
--- Deleting this split is recorded unsafe in specs/5422-delete-era-split/sweep.md:
--- the vote coupling decided here rests on Conway registration certificates, which
--- Dijkstra reshapes (deposit-free registration expunged).
+-- Both recent eras can pair delegation with a vote. Registration uses
+-- deposit-bearing certificates, including for a new stake key.
 joinStakePoolDelegationAction
     :: Write.IsRecentEra era
     => Write.RecentEra era
@@ -134,22 +130,14 @@ joinStakePoolDelegationAction
                         then Tx.Join poolId
                         else Tx.JoinRegisteringKey poolId
                     , case era of
-                        Write.RecentEraConway ->
-                            if not stakeKeyIsRegistered
-                                then
-                                    Just $ Tx.VoteRegisteringKey Abstain
-                                else
-                                    if votingRequest /= NotVotedThisTime
-                                        then
-                                            Just $ Tx.Vote Abstain
-                                        else
-                                            Nothing
-                        Write.RecentEraDijkstra ->
-                            error
-                                "joinStakePoolDelegationAction: \
-                                \Dijkstra era not yet supported"
+                        Write.RecentEraConway -> coupledVote
+                        Write.RecentEraDijkstra -> coupledVote
                     )
       where
+        coupledVote
+            | not stakeKeyIsRegistered = Just $ Tx.VoteRegisteringKey Abstain
+            | votingRequest /= NotVotedThisTime = Just $ Tx.Vote Abstain
+            | otherwise = Nothing
         stakeKeyIsRegistered =
             Dlgs.isStakeKeyRegistered
                 $ WalletState.delegations wallet
@@ -161,9 +149,6 @@ joinStakePoolDelegationAction
                 . view #retirementEpoch
                 <$> W.getPoolRetirementCertificate poolStatus
 
--- Deleting this split is recorded unsafe in specs/5422-delete-era-split/sweep.md:
--- the duplicate-vote policy was decided against Conway's certificate space, not
--- Dijkstra's.
 guardJoin
     :: Write.IsRecentEra era
     => Write.RecentEra era
@@ -188,17 +173,14 @@ guardJoin era knownPools delegation pid mRetirementEpochInfo votedTheSameM = do
         eraVotingLogic
   where
     WalletDelegation{active, next} = delegation
-    eraVotingLogic = case (era, votedTheSameM) of
-        (Write.RecentEraConway, NotVotedYet) ->
-            pure ()
-        (Write.RecentEraConway, NotVotedThisTime) ->
-            Left (ErrAlreadyDelegating pid)
-        (Write.RecentEraConway, VotedSameAsBefore) ->
-            Left (ErrAlreadyDelegatingVoting pid)
-        (Write.RecentEraConway, VotedDifferently) ->
-            pure ()
-        (Write.RecentEraDijkstra, _) ->
-            error "guardJoin: Dijkstra era not yet supported"
+    eraVotingLogic = case era of
+        Write.RecentEraConway -> checkVote
+        Write.RecentEraDijkstra -> checkVote
+    checkVote = case votedTheSameM of
+        NotVotedYet -> pure ()
+        NotVotedThisTime -> Left (ErrAlreadyDelegating pid)
+        VotedSameAsBefore -> Left (ErrAlreadyDelegatingVoting pid)
+        VotedDifferently -> pure ()
 
 {-----------------------------------------------------------------------------
     Quit stake pool
@@ -292,20 +274,10 @@ joinDRepVotingAction era targetDRep dlg stakeKeyIsRegistered = do
     when (voteRequestFor targetDRep dlg == VotedSameAsBefore)
         $ Left
         $ ErrAlreadyVoted targetDRep
-    second (const votingAction) $ guardEraIsConway era
+    case era of
+        Write.RecentEraConway -> Right votingAction
+        Write.RecentEraDijkstra -> Right votingAction
   where
-    -- Deleting this split is recorded unsafe in specs/5422-delete-era-split/sweep.md:
-    -- era-blind acceptance would silence a rejection the Dijkstra certificate space
-    -- has not earned.
-    guardEraIsConway
-        :: Write.IsRecentEra era
-        => Write.RecentEra era
-        -> Either ErrCannotVote ()
-    guardEraIsConway Write.RecentEraConway =
-        Right ()
-    guardEraIsConway Write.RecentEraDijkstra =
-        error "guardEraIsConway: Dijkstra era not yet supported"
-
     votingAction =
         if stakeKeyIsRegistered
             then Tx.Vote targetDRep
