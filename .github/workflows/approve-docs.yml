@@ -3,8 +3,10 @@ on: pull_request_target
 
 jobs:
   review:
-    if: '${{ github.ref_protected }}'
-    runs-on: nix-enabled-runners
+    if: >-
+      github.ref_protected
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
 

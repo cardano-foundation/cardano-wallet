@@ -23,6 +23,11 @@ jobs:
 
   build-gate:
     name: "Build Gate (Linux)"
+    # Do not execute fork PR code on self-hosted runners; downstream jobs
+    # inherit this guard via `needs:`.
+    if: >-
+      github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: nix-enabled-runners
     steps:
       - name: Checkout
@@ -46,6 +51,9 @@ jobs:
 
   build-gate-artifacts:
     name: "Build Gate (Linux Artifacts)"
+    if: >-
+      github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: nix-enabled-runners
     steps:
       - name: Checkout
@@ -61,6 +69,9 @@ jobs:
 
   build-gate-windows:
     name: "Build Gate (Windows)"
+    if: >-
+      github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: nix-enabled-runners
     steps:
       - name: Checkout
@@ -85,6 +96,9 @@ jobs:
 
   build-gate-quality:
     name: "Build Gate (Dev Shell)"
+    if: >-
+      github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: nix-enabled-runners
     steps:
       - name: Checkout
@@ -100,6 +114,9 @@ jobs:
 
   delegation-agda:
     name: "Check Delegation Agda Model"
+    if: >-
+      github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: nix-enabled-runners
     steps:
       - name: Checkout
@@ -572,6 +589,11 @@ jobs:
 
   build-gate-mac:
     name: "Build Gate (macOS)"
+    # Never execute fork PR code on persistent self-hosted macOS runners;
+    # downstream macOS jobs inherit this guard via `needs:`.
+    if: >-
+      github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, macOS, ARM64, cardano-wallet]
     env:
       XDG_CACHE_HOME: /Users/gha-runner/.cache/nix-eval-cache/${{ github.job }}
