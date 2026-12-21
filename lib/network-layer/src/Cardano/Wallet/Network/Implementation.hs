@@ -1333,6 +1333,8 @@ handleMuxError tr muxErr = do
         UnknownMiniProtocol _ -> pure DontRetry
         SDUDecodeError _ -> pure DontRetry
         IngressQueueOverRun _ _ -> pure DontRetry
+        UnexpectedIngress _ _ -> pure DontRetry
+        MiniProtocolAsyncException{} -> pure DontRetry
         InitiatorOnly _ -> pure DontRetry
         Shutdown _ _ -> pure DontRetry -- fixme: #2212 consider cases
         IOException e _ -> handleIOException (ReasonException >$< tr) e
@@ -1459,6 +1461,8 @@ instance HasSeverityAnnotation ConnectionStatusLog where
                     UnknownMiniProtocol _ -> Debug
                     SDUDecodeError _ -> Debug
                     IngressQueueOverRun _ _ -> Debug
+                    UnexpectedIngress _ _ -> Debug
+                    MiniProtocolAsyncException{} -> Debug
                     InitiatorOnly _ -> Debug
                     IOException _ _ -> Debug
                     SDUReadTimeout -> Debug
