@@ -56,18 +56,21 @@ Verify the following with the actual release artifacts before claiming readiness
 
 - **Node connection.** The wallet previously advertised V16–V22. Consensus
   5.5.0.0 offers only V23 for Cardano, so the wallet now offers V23.
-  Consensus 4.2.1.0 also lists V23. Test that the wallet applies blocks and
-  reaches the tip with 11.2.4. Check 11.1.3 separately before promising
-  backward compatibility. A socket connection alone is insufficient.
-- **Configuration.** Start the packaged node with the shipped network
-  configuration and verify the wallet reads the matching genesis. Exercise
-  both the local cluster's flat format and the network configuration envelope.
-  The local Dijkstra genesis matches the 11.2.4 testnet template as JSON.
+  Consensus 4.2.1.0 also lists V23. The [Linux package tested on this PR](https://github.com/cardano-foundation/cardano-wallet/actions/runs/50819958142)
+  synchronized a watch-only wallet on fresh Conway clusters with both
+  11.2.4 and 11.1.3. On each, the ready wallet matched the network API
+  and `cardano-cli query tip` at three advancing heights and slots.
+  This covers Conway sync. Peers limited to V16–V22 cannot connect.
+- **Configuration.** The Linux package began syncing on mainnet, preprod
+  and preview with outbound-only diffusion. The local Dijkstra genesis
+  matches the 11.2.4 testnet template as JSON. Verify the Dijkstra
+  configuration envelope and full restoration separately.
 - **Era transition.** Restore across the fork, compare balances and history,
   query protocol parameters and submit a transaction on each side. Track
   remaining wallet behavior in [#5209](https://github.com/cardano-foundation/cardano-wallet/issues/5209).
-- **Pool registration.** Test Dijkstra pool parameters with and without a BLS
-  key. The wallet's registration projection exposes pool identity, owners,
+- **Pool registration.** Dijkstra pool parameters round-tripped through
+  the API and ledger with and without a BLS key in the unit suite.
+  The wallet's registration projection exposes pool identity, owners,
   margin, cost, pledge and metadata. It does not expose a BLS key. The local
   cluster creates pools without one.
 - **Peras.** In consensus 5.5, `initBound` starts at round zero and
