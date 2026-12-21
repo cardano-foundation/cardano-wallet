@@ -58,7 +58,8 @@ import Cardano.Api.Extra
     , toCardanoApiTx
     )
 import Cardano.Api.Gen
-    ( genTx
+    ( genStakePoolParameters
+    , genTx
     , genTxInEra
     )
 import Cardano.Balance.Tx.Balance
@@ -403,6 +404,7 @@ import Data.Map.Strict
 import Data.Maybe
     ( fromJust
     , isJust
+    , isNothing
     , maybeToList
     )
 import Data.Proxy
@@ -492,6 +494,7 @@ import Prelude
 
 import qualified Cardano.Address.Crypto.Wallet as CC
 import qualified Cardano.Api as Cardano
+import qualified Cardano.Api.Experimental.Certificate as Exp
 import qualified Cardano.Balance.Tx.Eras as Write
     ( Conway
     , RecentEra (RecentEraConway, RecentEraDijkstra)
@@ -531,6 +534,15 @@ import qualified Data.Text.Encoding as T
 
 spec :: Spec
 spec = describe "TransactionSpec" $ do
+    it "preserves optional BLS keys in Dijkstra pool parameters"
+        $ checkCoverage
+        $ forAll (genStakePoolParameters Cardano.ShelleyBasedEraDijkstra)
+        $ \params ->
+            let key = Exp.stakePoolBlsKey params
+                restored = Exp.fromShelleyPoolParams $ Exp.toShelleyPoolParams params
+            in  cover 20 (isJust key) "present"
+                    $ cover 20 (isNothing key) "absent"
+                    $ Exp.stakePoolBlsKey restored === key
     decodeSealedTxSpec
     forAllRecentEras feeEstimationRegressionSpec
     forAllRecentEras binaryCalculationsSpec

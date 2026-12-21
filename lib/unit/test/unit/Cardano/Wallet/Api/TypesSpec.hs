@@ -750,6 +750,33 @@ spec = do
             => Spec
         jsonTest = Utils.jsonRoundtripAndGolden jsonTestDataPath (Proxy @a)
 
+    describe "Shared wallet cosigner bounds" $ do
+        let script ix = RequireAllOf [RequireSignatureOf (Cosigner ix)]
+            entry key ref =
+                ApiScriptTemplateEntry
+                    (Map.singleton (Cosigner key) Self)
+                    (script ref)
+            decodeEntry = Aeson.eitherDecode @ApiScriptTemplateEntry . Aeson.encode
+        it "accepts index 255"
+            $ decodeEntry (entry 255 255)
+            `shouldBe` Right (entry 255 255)
+        it "rejects a key above 255"
+            $ decodeEntry (entry 256 255)
+            `shouldSatisfy` isLeft
+        it "rejects an unassigned nested reference above 255"
+            $ decodeEntry (entry 255 256)
+            `shouldSatisfy` isLeft
+        it "checks both bounds on templates with public keys"
+            $ forAll genMockXPub
+            $ \xpub ->
+                let tpl key ref =
+                        ApiScriptTemplate
+                            $ ScriptTemplate (Map.singleton (Cosigner key) xpub) (script ref)
+                    decodeTpl = Aeson.eitherDecode @ApiScriptTemplate . Aeson.encode
+                in  decodeTpl (tpl 255 255) == Right (tpl 255 255)
+                        && isLeft (decodeTpl (tpl 256 255))
+                        && isLeft (decodeTpl (tpl 255 256))
+
     describe "JSON golden roundtrip" $ do
         jsonTest @(AddressAmount (ApiAddress T0))
         jsonTest @(AddressAmountNoAssets (ApiAddress T0))

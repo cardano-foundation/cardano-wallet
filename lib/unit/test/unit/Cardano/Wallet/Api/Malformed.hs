@@ -1481,6 +1481,11 @@ instance Malformed (BodyParam ApiWalletPutDataExtended) where
                         )
                     ]
 
+exampleCosignerXPub :: Text
+exampleCosignerXPub =
+    "acct_shared_xvk1z8kc04yh544ksc9h2yhp7p6qwpf6syv5qnm8sgnhdne5z2esh\
+    \t5cwssxsec2wzw3nhxm2d9ph4s6ldmqdvxa0zuxzmukpajhyc7flug3te037"
+
 instance Malformed (BodyParam ApiSharedWalletPostData) where
     malformed = jsonValid ++ jsonInvalid
       where
@@ -1522,6 +1527,18 @@ instance Malformed (BodyParam ApiSharedWalletPostData) where
                         ( [aesonQQ| { "name": 1.5 }|]
                         , "Error in $.name: parsing WalletName failed, expected String, but encountered Number"
                         )
+                    ,
+                        ( [aesonQQ| {
+                              "name": "Shared wallet",
+                              "account_public_key": #{exampleCosignerXPub},
+                              "account_index": "0H",
+                              "payment_script_template": {
+                                  "cosigners": {"cosigner#256": "self"},
+                                  "template": {"all": ["cosigner#256"]}
+                              }
+                          }|]
+                        , "Error in $['payment_script_template']: Cosigner number should be between '0' and '255'"
+                        )
                     ]
 
 instance Malformed (BodyParam ApiSharedWalletPatchData) where
@@ -1547,10 +1564,6 @@ instance Malformed (BodyParam ApiSharedWalletPatchData) where
                         )
                     , ("{\"name : \"random\"}", "Unexpected 'random\\'}', expecting :")
                     ]
-        exampleCosignerXPub =
-            "acct_shared_xvk1z8kc04yh544ksc9h2yhp7p6qwpf6syv5qnm8sgnhdne5z2esh\
-            \t5cwssxsec2wzw3nhxm2d9ph4s6ldmqdvxa0zuxzmukpajhyc7flug3te037"
-                :: Text
         jsonValid =
             first (BodyParam . Aeson.encode)
                 <$> [
