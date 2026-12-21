@@ -2742,7 +2742,7 @@ instance FromJSON ApiCredential where
             <|> ( CredentialExtendedPubKey
                     <$> parseCredential 64 ["stake_xvk", "addr_xvk"] v
                 )
-            <|> (CredentialScript <$> parseJSON v)
+            <|> (CredentialScript <$> (parseJSON v >>= checkScriptCounts))
 
 parseCredential
     :: Int
@@ -3297,9 +3297,25 @@ parseCosignerKey key = do
     checkCosigner c
     pure c
 
+-- The ledger stores thresholds as Int. Check every branch, even when
+-- another child already satisfies a RequireAnyOf.
+checkScriptCounts :: Script a -> Aeson.Parser (Script a)
+checkScriptCounts script = script <$ check script
+  where
+    check = \case
+        CA.RequireSignatureOf _ -> pure ()
+        CA.RequireAllOf xs -> mapM_ check xs
+        CA.RequireAnyOf xs -> mapM_ check xs
+        CA.RequireSomeOf count xs -> do
+            when (toInteger count > toInteger (maxBound @Int))
+                $ fail "Signature count exceeds the ledger Int limit"
+            mapM_ check xs
+        CA.ActiveFromSlot _ -> pure ()
+        CA.ActiveUntilSlot _ -> pure ()
+
 parseSharedScript :: Aeson.Value -> Aeson.Parser (Script Cosigner)
 parseSharedScript value = do
-    script <- parseJSON value
+    script <- parseJSON value >>= checkScriptCounts
     mapM_ checkCosigner $ CA.foldScript (:) [] script
     pure script
 
@@ -3886,12 +3902,12 @@ instance HasSNetworkId n => FromJSON (ApiMintBurnOperation n) where
             _ -> fail "May be either a \"mint\" or a \"burn\"."
 
 instance FromJSON (ApiT (Script KeyHash)) where
-    parseJSON = fmap ApiT . parseJSON
+    parseJSON v = ApiT <$> (parseJSON v >>= checkScriptCounts)
 instance ToJSON (ApiT (Script KeyHash)) where
     toJSON = toJSON . getApiT
 
 instance FromJSON (ApiT (Script Cosigner)) where
-    parseJSON = fmap ApiT . parseJSON
+    parseJSON v = ApiT <$> (parseJSON v >>= checkScriptCounts)
 instance ToJSON (ApiT (Script Cosigner)) where
     toJSON = toJSON . getApiT
 

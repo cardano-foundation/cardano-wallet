@@ -750,6 +750,17 @@ spec = do
             => Spec
         jsonTest = Utils.jsonRoundtripAndGolden jsonTestDataPath (Proxy @a)
 
+    describe "Ledger signature count bounds" $ do
+        let limit = fromIntegral (maxBound @Int)
+            script n = RequireAnyOf [RequireSignatureOf (Cosigner 0), RequireSomeOf n []]
+            decodeScript = Aeson.eitherDecode @(ApiT (Script Cosigner)) . Aeson.encode
+        it "parses the largest representable count"
+            $ decodeScript (script limit)
+            `shouldBe` Right (ApiT (script limit))
+        it "rejects overflow even in an optional branch"
+            $ decodeScript (script (limit + 1))
+            `shouldSatisfy` isLeft
+
     describe "Shared wallet cosigner bounds" $ do
         let script ix = RequireAllOf [RequireSignatureOf (Cosigner ix)]
             entry key ref =
