@@ -736,11 +736,12 @@ x-ScriptValueGeneral: &ScriptValueGeneral
 
     - title: All
       type: object
+      additionalProperties: false
       required:
         - all
       properties:
         all:
-          description: Script primitive for which all signing keys corresponding to all list elements' verification keys are expected to make the script valid.
+          description: All child conditions must hold.
           type: array
           minItems: 1
           items:
@@ -748,11 +749,12 @@ x-ScriptValueGeneral: &ScriptValueGeneral
 
     - title: Any
       type: object
+      additionalProperties: false
       required:
         - any
       properties:
         any:
-          description: Script primitive for which a signing key corresponding to any of the list elements' verification keys is expected to make the script valid. It is equivalent to `some` with `"at_least"=1`.
+          description: At least one child condition must hold.
           type: array
           minItems: 1
           items:
@@ -760,12 +762,14 @@ x-ScriptValueGeneral: &ScriptValueGeneral
 
     - title: Some
       type: object
+      additionalProperties: false
       required:
         - some
       properties:
         some:
-          description: Script primitive for which at least a given number of signing keys corresponding to the list elements' verification keys are expected to make the script valid.
+          description: At least the given number of child conditions must hold.
           type: object
+          additionalProperties: false
           required:
             - at_least
             - from
@@ -782,6 +786,7 @@ x-ScriptValueGeneral: &ScriptValueGeneral
 
     - title: Active from slot
       type: object
+      additionalProperties: false
       required:
         - active_from
       properties:
@@ -792,6 +797,7 @@ x-ScriptValueGeneral: &ScriptValueGeneral
 
     - title: Active until slot
       type: object
+      additionalProperties: false
       required:
         - active_until
       properties:
