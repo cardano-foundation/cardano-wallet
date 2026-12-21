@@ -114,12 +114,47 @@ def fund(work, address):
         faucet.with_suffix(".addr").read_text().strip(),
     )
     (txin,) = utxo
+    # Standalone wallet servers learn pools from blocks. Re-register an
+    # existing genesis pool in the funding transaction so the wallet sees it.
+    pool = work / "cluster/pool-1"
+    sp.run(
+        [
+            "cardano-cli",
+            "conway",
+            "stake-pool",
+            "registration-certificate",
+            "--cold-verification-key-file",
+            pool / "op.pub",
+            "--vrf-verification-key-file",
+            pool / "vrf.pub",
+            "--pool-pledge",
+            "0",
+            "--pool-cost",
+            "340000000",
+            "--pool-margin",
+            "0",
+            "--pool-reward-account-verification-key-file",
+            pool / "stake.pub",
+            "--pool-owner-stake-verification-key-file",
+            pool / "stake.pub",
+            "--testnet-magic",
+            "42",
+            "--out-file",
+            work / "pool.cert",
+        ],
+        check=True,
+        timeout=10,
+    )
     tx = ["cardano-cli", "conway", "transaction"]
     sp.run(
         [
             *tx,
             "build",
             *network,
+            "--certificate-file",
+            work / "pool.cert",
+            "--witness-override",
+            "3",
             "--tx-in",
             txin,
             "--tx-out",
@@ -142,6 +177,10 @@ def fund(work, address):
             work / "body",
             "--signing-key-file",
             faucet.with_suffix(".shelley.key"),
+            "--signing-key-file",
+            pool / "op.prv",
+            "--signing-key-file",
+            pool / "stake.prv",
             "--out-file",
             work / "signed",
         ],
@@ -234,7 +273,19 @@ def check_wallet(work, cluster, payments):
                 }
             ]
         }
+        return sign(port, body)
+
+    def sign(port, body, taken=None, returned=None):
         unsigned = api(port, path + "/transactions-construct", body)
+        selection = unsigned["coin_selection"]
+        for field, amount in [
+            ("deposits_taken", taken),
+            ("deposits_returned", returned),
+        ]:
+            if [x["quantity"] for x in selection.get(field, [])] != (
+                [] if amount is None else [amount]
+            ):
+                raise RuntimeError(f"Unexpected {field}: {selection}")
         if unsigned["fee"]["quantity"] <= 0 or not unsigned["coin_selection"]["change"]:
             raise RuntimeError("Missing fee or change")
         signed = api(
@@ -248,9 +299,51 @@ def check_wallet(work, cluster, payments):
         )
         return signed["transaction"]
 
-    def pay(port):
-        signed = sign_payment(port)
+    def submit(port, signed):
         return api(port, path + "/transactions-submit", {"transaction": signed})["id"]
+
+    def delegate(port):
+        pool = sp.check_output(
+            [
+                "cardano-cli",
+                "conway",
+                "stake-pool",
+                "id",
+                "--cold-verification-key-file",
+                work / "cluster/pool-1/op.pub",
+                "--output-format",
+                "bech32",
+            ],
+            timeout=10,
+            text=True,
+        ).strip()
+        if pool not in query(work, "stake-pools", "--output-json"):
+            raise RuntimeError(f"Unregistered pool {pool}")
+        deposit = query(work, "protocol-parameters")["stakeAddressDeposit"]
+        join = {
+            "delegations": [{"join": {"pool": pool, "stake_key_index": "0H"}}],
+            "vote": "abstain",
+        }
+        joined = submit(port, sign(port, join, taken=deposit))
+        synced(port, "Dijkstra", joined)
+        address = api(port, path + "/stake-keys")["ours"][0]["key"]
+        (state,) = query(work, "stake-address-info", "--address", address)
+        if (
+            state["stakeDelegation"]["stakePoolBech32"] != pool
+            or state["stakeRegistrationDeposit"] != deposit
+            or state["voteDelegation"] != "alwaysAbstain"
+        ):
+            raise RuntimeError(f"Unexpected delegation: {state}")
+        quit_pool = {
+            "delegations": [{"quit": {"stake_key_index": "0H"}}],
+            "withdrawal": "self",
+        }
+        left = submit(port, sign(port, quit_pool, returned=deposit))
+        restored = synced(port, "Dijkstra", left)
+        if query(work, "stake-address-info", "--address", address):
+            raise RuntimeError("Stake address remained registered after quitting")
+        print("Delegation and voting", joined, "refund", deposit, left)
+        return joined, left, restored
 
     def proxy(port, signed, *, reject=False):
         request = Request(
@@ -336,6 +429,17 @@ def check_wallet(work, cluster, payments):
         deadline = time.monotonic() + 135
         while time.monotonic() < deadline:
             time.sleep(0.5)
+            # A payment may land between two HTTP requests. Establish
+            # inclusion before sampling the balance and both tips.
+            history = api(port, path + "/transactions")
+            included = next(
+                (
+                    t["inserted_at"]
+                    for t in history
+                    if t["id"] == txid and t["status"] == "in_ledger"
+                ),
+                None,
+            )
             info = api(port, "network/information")
             state = api(port, path)
             tip = query(work, "tip")
@@ -358,9 +462,13 @@ def check_wallet(work, cluster, payments):
                 for t in (state["tip"], info["node_tip"])
             ):
                 continue
-            history = api(port, path + "/transactions")
-            if not any(t["id"] == txid and t["status"] == "in_ledger" for t in history):
+            if included is None:
                 continue
+            if (
+                included["height"]["quantity"] > tip["block"]
+                or included["absolute_slot_number"] > tip["slot"]
+            ):
+                raise RuntimeError(f"Confirmation ahead of tip: {included}, {tip}")
             indexed = compare_utxo(port, state)
             if not any(key.startswith(txid + "#") for key, _ in indexed):
                 raise RuntimeError(f"No ledger output for {txid}")
@@ -392,7 +500,7 @@ def check_wallet(work, cluster, payments):
         before = synced(port, "Conway", txid)
         compare_parameters(port)
         if payments:
-            txid = pay(port)
+            txid = submit(port, sign_payment(port))
             before = synced(port, "Conway", txid)
             crossing = sign_payment(port)
         with wallet(work, "before", "resumed") as other:
@@ -409,9 +517,10 @@ def check_wallet(work, cluster, payments):
             cross_id = proxy(port, crossing)
             synced(port, "Dijkstra", cross_id)
             proxy(port, crossing, reject=True)
-            txid = pay(port)
-            after = synced(port, "Dijkstra", txid)
-            if set(after[1]) != {*before[1], cross_id, txid}:
+            payment_id = submit(port, sign_payment(port))
+            synced(port, "Dijkstra", payment_id)
+            joined, txid, after = delegate(port)
+            if set(after[1]) != {*before[1], cross_id, payment_id, joined, txid}:
                 raise RuntimeError("Unexpected post-fork history")
         else:
             after = before

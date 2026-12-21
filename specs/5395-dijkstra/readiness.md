@@ -49,22 +49,29 @@ memory footprint of a synced mainnet node.
 
 With node 11.2.4 and CLI 11.7.0.0, the #5484 wallet confirmed a Conway
 payment and failed on the transition with `toCardanoEra: era not yet supported`.
-The development wallet built with Dijkstra submission enabled confirmed a
-Conway payment, a Conway transaction submitted after the fork and a new
-Dijkstra payment. The node rejected reusing the spent inputs. The wallet
-returned HTTP 403 for the replay. The final payment, resumed database and
-fresh restoration matched at the following respective block heights.
+The candidate wallet confirmed a Conway payment, a Conway transaction
+submitted after the fork and a new Dijkstra payment. The node rejected reusing
+the spent inputs. The wallet returned HTTP 403 for the replay.
 
-| Configuration | Payment | Resumed | Fresh |
-| --- | ---: | ---: | ---: |
-| Flat V2InMemory | 385 | 389 | 393 |
-| Versioned V2LSM | 411 | 412 | 417 |
+The standalone server learns about pools from blocks. The faucet therefore
+re-registers the first local genesis pool on-chain before the fork. After
+the transition, the wallet joins that pool and delegates its vote to
+`alwaysAbstain`. The CLI confirmed both choices and the 1,000,000 lovelace
+stake deposit. The wallet then quit, reported the deposit refund and the
+CLI confirmed that the stake address was no longer registered.
 
-The development binary had SHA-256
-`ada4a657b88ec2b3f47ea46eb51e6ed1c29fb857180e8e3b3c6d0137f12c6d98`.
-It also matched node 11.1.3 in Conway at heights 12, 17 and 19. These
-observations predate the final error diagnostics and schema tests. Repeat
-them against packaged artifacts before claiming release support.
+The following heights record when the wallet and CLI tips matched. The
+last two columns include the entire transaction history through deregistration.
+
+| Configuration | Payment | Join and vote | Quit | Resumed | Fresh |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Flat V2InMemory | 412 | 414 | 417 | 423 | 426 |
+| Versioned V2LSM | 408 | 413 | 417 | 420 | 425 |
+
+The Linux Nix executable had SHA-256
+`8ab25196cb740a3dd97088b59202f4c8a3e0ef56bff15b7a52f86185a7c7a487`.
+It also matched node 11.1.3 in Conway at heights 6, 8 and 11. Repeat
+these runs against packaged artifacts before claiming release support.
 
 ## Public API changes
 
@@ -115,7 +122,7 @@ their existing mapping.
 | protocol-parameters | Check era starts and updated fees, minimum UTxO, deposits and execution prices against the node. |
 | stake-pool-registration | The BLS parameter round trip covers presence and absence. Verify ledger acceptance, wallet projection and Peras activation rules separately. |
 | transaction-encoding | EraDetectionSpec covers ambiguous and malformed CBOR. Verify signed bytes, IDs and history after a fork and restart. |
-| transaction-rules | Ledger Conway 1.24.0.2 and Dijkstra 0.5.0.0. Confirm payments and replay rejection, delegation, voting, refunds and guard validation on a live cluster. |
+| transaction-rules | Ledger Conway 1.24.0.2 and Dijkstra 0.5.0.0. Payments, replay rejection, delegation, voting and refunds exercised locally. The ledger evaluator checks both guard kinds with identical hash bytes. Check guard execution on-chain separately. |
 
 Release acceptance also needs packaged Linux, macOS and Windows runs,
 the full unit and integration suites, CodeQL, review and resolution of
