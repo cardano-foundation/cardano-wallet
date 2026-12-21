@@ -430,16 +430,12 @@ haskell-nix.cabalProject' [
           (
             { lib, pkgs, ... }:
             let
-              # nixpkgs builds SQLite for Windows single-threaded and without
-              # loadable extensions, because its configure looks for pthreads
-              # and dlopen. SQLite uses Win32 mutexes and LoadLibrary there, so
-              # neither is needed: turn both back on.
+              # Use Win32 mutexes. Keep loadable extensions compiled out.
               sqlite = pkgs.sqlite.overrideAttrs (old: {
                 postConfigure = (old.postConfigure or "") + ''
-                  sed -i \
-                    -e 's/-DSQLITE_THREADSAFE=0/-DSQLITE_THREADSAFE=1/g' \
-                    -e 's/-DSQLITE_OMIT_LOAD_EXTENSION=1//g' \
-                    Makefile
+                  grep -Fq -- '-DSQLITE_OMIT_LOAD_EXTENSION=1' Makefile
+                  substituteInPlace Makefile \
+                    --replace-fail '-DSQLITE_THREADSAFE=0' '-DSQLITE_THREADSAFE=1'
                 '';
               });
             in
@@ -467,6 +463,12 @@ haskell-nix.cabalProject' [
               # definition of `clear`. Give the cardano-addresses copy its own
               # names, in the C code and in the foreign imports.
               packages.cardano-addresses.postPatch = ''
+                grep -Eq '^version:[[:space:]]+4\.0\.8[[:space:]]*$' cardano-addresses.cabal
+                grep -q 'cardano_crypto_' cbits/ed25519/*
+                for symbol in clear scalar_add_no_overflow wallet_encrypted_sign; do
+                  grep -qw "$symbol" cbits/encrypted_sign.c
+                done
+                grep -q '"wallet_encrypted_sign"' lib/Cardano/Address/Crypto/Wallet/Encrypted.hs
                 sed -i 's/cardano_crypto_/cardano_addresses_/g' \
                   cbits/encrypted_sign.c cbits/ed25519/*
                 sed -i -E 's/\b(clear|scalar_add_no_overflow)\b/cardano_addresses_\1/g' \
@@ -478,6 +480,17 @@ haskell-nix.cabalProject' [
               # direct-sqlite (a dependency of ouroboros-consensus) and
               # persistent-sqlite each bundle their own copy of SQLite, which
               # clash in the same way. Link both against one SQLite library.
+              # With SQLITE_OMIT_LOAD_EXTENSION the toggle symbol is absent.
+              # Disabling is a no-op. Report SQLITE_AUTH on enable requests.
+              packages.direct-sqlite.postPatch = ''
+                grep -Eq '^version:[[:space:]]+2\.3\.29[[:space:]]*$' direct-sqlite.cabal
+                substituteInPlace Database/SQLite3/Bindings.hs \
+                  --replace-fail 'foreign import ccall "sqlite3_enable_load_extension"' "" \
+                  --replace-fail '    c_sqlite3_enable_load_extension :: Ptr CDatabase -> Bool -> IO CError' \
+                    'c_sqlite3_enable_load_extension :: Ptr CDatabase -> Bool -> IO CError
+                c_sqlite3_enable_load_extension _ enabled =
+                    pure $ encodeError $ if enabled then ErrorAuthorization else ErrorOK'
+              '';
               packages.direct-sqlite.flags.systemlib = true;
               packages.persistent-sqlite.flags.systemlib = true;
               packages.direct-sqlite.components.library.libs = lib.mkForce [ sqlite ];
