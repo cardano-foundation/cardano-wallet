@@ -27,7 +27,13 @@ CLI tips and checks the wallet's height, slot, era, start epoch, transaction
 history, balance and UTxO amounts. It repeats the checks with a pre-fork
 database and a fresh restoration. The wallet snapshot API only exposes
 amounts and assets. The fixture also compares the CLI's indexed outputs
-across restorations. A restart is a separate scenario from an actual chain
+across restorations. After restoration it submits three signed minting
+transactions with the same input and policy. The policy requires a key
+guard and a script guard. Each incomplete guard set must fail validation
+for that policy. With both guards present, the wallet must record the
+transaction and the node must report the minted token in the recipient's
+UTxO. The fixture checks the structured script in the decoded mint and
+witness count for all three transactions. A restart is a separate scenario from an actual chain
 rollback.
 
 The versioned run computes the hashes for all five generated genesis files
@@ -65,8 +71,8 @@ last two columns include the entire transaction history through deregistration.
 
 | Configuration | Payment | Join and vote | Quit | Resumed | Fresh |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Flat V2InMemory | 412 | 414 | 417 | 423 | 426 |
-| Versioned V2LSM | 408 | 413 | 417 | 420 | 425 |
+| Flat V2InMemory | 393 | 398 | 403 | 405 | 411 |
+| Versioned V2LSM | 423 | 426 | 431 | 435 | 439 |
 
 The Linux Nix executable had SHA-256
 `8ab25196cb740a3dd97088b59202f4c8a3e0ef56bff15b7a52f86185a7c7a487`.
@@ -94,7 +100,9 @@ Both hashes encode 28 bytes. A guard checks credential membership. It does
 not add a signature to the witness count. Clients must retain the credential
 kind and tree position. This supersedes the failure case in
 [the original guard conversion design](../5431-dijkstra-native-script-conversion/spec.md).
-Shared wallet signing templates keep their existing grammar.
+A signature leaf with unknown key role is a plain 56-character hexadecimal
+string. Its position inside or outside `guard` matters. Shared wallet
+signing templates keep their existing grammar.
 
 The network API adds the `dijkstra` era and reports nullable Conway and
 Dijkstra start epochs. For `POST /v2/proxy/transactions`, the wallet chooses the
@@ -122,7 +130,7 @@ their existing mapping.
 | protocol-parameters | Check era starts and updated fees, minimum UTxO, deposits and execution prices against the node. |
 | stake-pool-registration | The BLS parameter round trip covers presence and absence. Verify ledger acceptance, wallet projection and Peras activation rules separately. |
 | transaction-encoding | EraDetectionSpec covers ambiguous and malformed CBOR. Verify signed bytes, IDs and history after a fork and restart. |
-| transaction-rules | Ledger Conway 1.24.0.2 and Dijkstra 0.5.0.0. Payments, replay rejection, delegation, voting and refunds exercised locally. The ledger evaluator checks both guard kinds with identical hash bytes. Check guard execution on-chain separately. |
+| transaction-rules | Ledger Conway 1.24.0.2 and Dijkstra 0.5.0.0. Payments, replay rejection, delegation, voting and refunds exercised locally. The ledger evaluator checks both guard kinds with identical hash bytes. The local mint fixture checks accepted and rejected guard combinations on-chain. |
 
 Release acceptance also needs packaged Linux, macOS and Windows runs,
 the full unit and integration suites, CodeQL, review and resolution of

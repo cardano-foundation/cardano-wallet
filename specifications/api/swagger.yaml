@@ -728,6 +728,11 @@ x-ScriptValueGeneral: &ScriptValueGeneral
               properties:
                 script_hash: *guardHash
 
+    - title: Key hash with unknown role
+      description: A signature requirement whose key role cannot be inferred.
+      type: string
+      pattern: "^[0-9a-fA-F]{56}$"
+
     - title: Key Hash
       description: Leaf value for a script designating a required verification key hash.
       type: string

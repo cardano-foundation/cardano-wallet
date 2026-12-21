@@ -366,7 +366,143 @@ def check_wallet(work, cluster, payments):
                 raise RuntimeError(
                     f"Unexpected proxy failure {exc.code}: {body}"
                 ) from exc
-            print("Node rejected the spent transaction with HTTP 403")
+            return body["message"]
+
+    def mint_guard(port, recipient):
+        # Sign all three transactions with the same keys. Only the guard
+        # set changes. A signature alone does not satisfy a key guard.
+        faucet = work / "configs/faucet-addrs/faucet98"
+        faucet_address = faucet.with_suffix(".addr").read_text().strip()
+        key = faucet.with_suffix(".shelley.key")
+
+        def cli(*args):
+            return sp.check_output(
+                ["cardano-cli", *args], text=True, timeout=15
+            ).strip()
+
+        cli(
+            "dijkstra",
+            "address",
+            "key-gen",
+            "--signing-key-file",
+            work / "guard.skey",
+            "--verification-key-file",
+            work / "vkey",
+        )
+        key_hash = cli(
+            "dijkstra",
+            "address",
+            "key-hash",
+            "--payment-verification-key-file",
+            work / "vkey",
+        )
+        policy = work / "policy.json"
+        tx = ["dijkstra", "transaction"]
+        guard = work / "approval.json"
+        guard.write_text(json.dumps({"type": "sig", "keyHash": key_hash}))
+        script_hash = cli(*tx, "policyid", "--script-file", guard)
+        policy.write_text(
+            json.dumps(
+                {
+                    "type": "all",
+                    "scripts": [
+                        {"type": "guard", "credential": {"keyHash": key_hash}},
+                        {"type": "guard", "credential": {"scriptHash": script_hash}},
+                    ],
+                }
+            )
+        )
+        policy_id = cli(*tx, "policyid", "--script-file", policy)
+        (txin,) = query(work, "utxo", "--output-json", "--address", faucet_address)
+        for provided in ["key", "script", "both"]:
+            allowed = provided == "both"
+            cmd = [
+                *tx,
+                "build",
+                "--testnet-magic",
+                "42",
+                "--socket-path",
+                work / "node.socket",
+                "--tx-in",
+                txin,
+                "--change-address",
+                faucet_address,
+                "--tx-out",
+                f"{recipient}+5000000+1 {policy_id}.41",
+                "--mint",
+                f"1 {policy_id}.41",
+                "--mint-script-file",
+                policy,
+                "--out-file",
+                work / "guard.body",
+            ]
+            if provided != "script":
+                cmd.extend(["--required-signer-hash", key_hash])
+            if provided != "key":
+                cmd.extend(["--guard-script-file", guard])
+            cmd.extend(["--witness-override", "2"])
+            cli(*cmd)
+            cli(
+                *tx,
+                "sign",
+                "--testnet-magic",
+                "42",
+                "--tx-body-file",
+                work / "guard.body",
+                "--signing-key-file",
+                key,
+                "--signing-key-file",
+                work / "guard.skey",
+                "--out-file",
+                work / "guard.signed",
+            )
+            signed = json.loads((work / "guard.signed").read_text())["cborHex"]
+            decoded = api(port, path + "/transactions-decode", {"transaction": signed})
+            native = {
+                "script_type": "native",
+                "script": {
+                    "all": [
+                        {"guard": {"key_hash": key_hash}},
+                        {"guard": {"script_hash": script_hash}},
+                    ]
+                },
+            }
+            (token,) = decoded["mint"]["tokens"]
+            witnesses = decoded["witness_count"]
+            if (
+                token["policy_id"] != policy_id
+                or token["policy_script"] != native
+                or native not in witnesses["scripts"]
+                or witnesses["bootstrap"] != 1
+                or witnesses["verification_key"] != 1
+            ):
+                raise RuntimeError(f"Incorrect guard decoding: {token}, {witnesses}")
+            posted = proxy(port, signed, reject=not allowed)
+            if not allowed:
+                if (
+                    "ScriptWitnessNotValidating" not in posted
+                    or policy_id not in posted
+                ):
+                    raise RuntimeError(f"Unexpected rejection for {provided}: {posted}")
+                continue
+            for _ in range(60):
+                time.sleep(1)
+                history = api(port, path + "/transactions")
+                if any(
+                    t["id"] == posted and t["status"] == "in_ledger" for t in history
+                ):
+                    outputs = query(
+                        work, "utxo", "--address", recipient, "--output-json"
+                    )
+                    if not any(
+                        output_id.startswith(posted + "#")
+                        and output["value"].get(policy_id) == {"41": 1}
+                        for output_id, output in outputs.items()
+                    ):
+                        raise RuntimeError(f"Missing minted asset under {policy_id}")
+                    print("Confirmed mint with key and script guards", posted)
+                    return
+            raise TimeoutError("Guarded mint not confirmed")
 
     def compare_utxo(port, state):
         addresses = api(port, path + "/addresses?state=used")
@@ -517,6 +653,7 @@ def check_wallet(work, cluster, payments):
             cross_id = proxy(port, crossing)
             synced(port, "Dijkstra", cross_id)
             proxy(port, crossing, reject=True)
+            print("Node rejected the spent transaction with HTTP 403")
             payment_id = submit(port, sign_payment(port))
             synced(port, "Dijkstra", payment_id)
             joined, txid, after = delegate(port)
@@ -530,6 +667,8 @@ def check_wallet(work, cluster, payments):
                 api(port, "wallets", account)
             if synced(port, "Dijkstra", txid) != after:
                 raise RuntimeError(f"{name} changed balance or history")
+            if payments and name == "fresh":
+                mint_guard(port, address)
 
 
 def run_envelope_node(args):
