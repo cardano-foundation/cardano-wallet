@@ -168,7 +168,6 @@ import Data.Map.Strict
     )
 import Data.Maybe
     ( fromJust
-    , fromMaybe
     , isJust
     , isNothing
     )
@@ -190,7 +189,6 @@ import Data.Typeable
     )
 import Data.Word
     ( Word64
-    , Word8
     )
 import Database.Persist.Sql
     ( Entity (..)
@@ -651,19 +649,21 @@ instance
                         }
 
         insertCosigner cs cred = do
+            rows <- forM (Map.assocs cs) $ \(Cosigner c, xpub) -> do
+                ix <- case intCastMaybe c of
+                    Nothing -> fail $ "Cosigner index out of range: " <> show c
+                    Just n -> pure n
+                pure
+                    $ CosignerKey
+                        wid
+                        cred
+                        ( serializeXPub @(key 'AccountK)
+                            $ liftRawKey SharedKeyS xpub
+                        )
+                        ix
             deleteWhere
                 [CosignerKeyWalletId ==. wid, CosignerKeyCredential ==. cred]
-            dbChunked
-                insertMany_
-                [ CosignerKey
-                    wid
-                    cred
-                    ( serializeXPub @(key 'AccountK)
-                        $ liftRawKey SharedKeyS xpub
-                    )
-                    (cosignerColumn c)
-                | ((Cosigner c), xpub) <- Map.assocs cs
-                ]
+            dbChunked insertMany_ rows
 
         mkSharedStatePendingIxs
             :: PendingIxs 'CredFromScriptK
@@ -791,15 +791,6 @@ selectCosigners wid cred = do
   where
     cosignerFromEntity (CosignerKey _ _ key c) =
         (Cosigner (intCast c), unsafeDeserializeXPub key)
-
--- | The database keeps a cosigner index in one byte, while @cardano-addresses@
--- counts cosigners in a 'Word'. The API only accepts indices up to 255.
-cosignerColumn :: Word -> Word8
-cosignerColumn c = fromMaybe err $ intCastMaybe c
-  where
-    err =
-        error
-            $ "cosignerColumn: cosigner index out of range: " <> show c
 
 -- | Check whether we have ever stored checkpoints for a multi-signature pool
 --
