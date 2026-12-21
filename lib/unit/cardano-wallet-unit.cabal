@@ -250,6 +250,7 @@ test-suite unit
     Cardano.Wallet.DRep.LayerSpec
     Cardano.Wallet.DRep.MetadataSpec
     Cardano.Wallet.DRep.WorkerSpec
+    Cardano.Wallet.EraDetectionSpec
     Cardano.Wallet.Network.PortsSpec
     Cardano.Wallet.NetworkSpec
     Cardano.Wallet.Primitive.Delegation.StateSpec

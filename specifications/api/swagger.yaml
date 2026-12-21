@@ -5385,7 +5385,7 @@ x-errRejectedByCoreNode: &errRejectedByCoreNode
   properties:
     message:
       type: string
-      description: Should never happen unless the server screwed up with the creation of transaction.
+      description: The local node rejected the externally signed transaction.
     code:
       type: string
       enum: ['rejected_by_core_node']
@@ -6698,6 +6698,14 @@ x-responsesPostExternalTransaction: &responsesPostExternalTransaction
     - *responsesErr406
     - *responsesErr415UnsupportedMediaType
     - *responsesErr425MempoolIsFull
+  403:
+    description: Unsupported transaction era or rejection by the local node.
+    content:
+      application/json:
+        schema:
+          oneOf:
+            - *errRejectedByCoreNode
+            - *errUnsupportedEra
   202:
     description: Accepted
     content:

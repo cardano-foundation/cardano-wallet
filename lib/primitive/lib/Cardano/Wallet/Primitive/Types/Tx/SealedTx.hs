@@ -39,7 +39,7 @@ import Cardano.Ledger.Api
     , witsTxL
     )
 import Cardano.Ledger.Binary
-    ( DecoderError
+    ( DecoderError (DecoderErrorCustom)
     )
 import Cardano.Read.Ledger.Tx.CBOR
     ( deserializeTx
@@ -220,16 +220,23 @@ readTxFromBytes maxEra bs =
            )
     tryEra eraTag =
         ( eraTag
-        , EraValue
-            <$> (deserializeTx lbs :: Either DecoderError (Read.Tx era))
+        , do
+            tx <- deserializeTx lbs :: Either DecoderError (Read.Tx era)
+            -- A newer decoder may accept older CBOR while changing the
+            -- transaction envelope. Never forward a different encoding.
+            if serializeTx tx == lbs
+                then Right (EraValue tx)
+                else
+                    Left $ DecoderErrorCustom "transaction" "CBOR changed on re-encoding"
         )
 
-    asum :: [Either e a] -> Either e a
+    asum :: [Either DecoderError a] -> Either DecoderError a
     asum xs = case partitionEithers xs of
         (_, (a : _)) -> Right a
         ((e : _), []) -> Left e
         ([], []) ->
-            internalError "readTxFromBytes: impossible"
+            Left
+                $ DecoderErrorCustom "transaction" "No Shelley-based era available"
 
 -- | @a `withinEra` b@ is 'True' iff @b@ is the same
 -- era as @a@, or an earlier one.
@@ -261,7 +268,7 @@ sealedTxFromLedgerTx tx =
 -- 'SealedTx'.
 sealedTxFromBytes
     :: ByteString -> Either DecoderError SealedTx
-sealedTxFromBytes = sealedTxFromBytes' (EraValue Conway)
+sealedTxFromBytes = sealedTxFromBytes' (EraValue Dijkstra)
 
 -- | Deserialise a transaction to construct a
 -- 'SealedTx'.

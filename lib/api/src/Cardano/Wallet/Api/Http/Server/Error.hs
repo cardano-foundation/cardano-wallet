@@ -813,6 +813,9 @@ instance IsServerError ErrPostTx where
                     , "debugging:\n"
                     , err
                     ]
+        ErrExternalTxRejected err ->
+            apiError err403 RejectedByCoreNode
+                $ "The local node rejected the externally signed transaction. " <> err
         ErrPostTxMempoolFull ->
             apiError
                 err425
