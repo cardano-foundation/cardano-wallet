@@ -32,17 +32,17 @@ import Cardano.Wallet.Launch.Cluster.Process
     , WalletPresence (..)
     , defaultEnvVars
     , waitForRunningNode
-    , withLocalCluster
+    , withLocalClusterIn
     )
 import Cardano.Wallet.Network.Ports
     ( getRandomPort
     )
 import Control.Monad
-    ( filterM
-    , unless
+    ( unless
     )
 import Control.Monad.Cont
-    ( evalContT
+    ( ContT (..)
+    , evalContT
     )
 import Control.Monad.IO.Class
     ( liftIO
@@ -52,9 +52,6 @@ import Data.Aeson
     , object
     , (.=)
     )
-import Data.Char
-    ( isDigit
-    )
 import Data.List
     ( isInfixOf
     , isPrefixOf
@@ -62,8 +59,7 @@ import Data.List
     , nub
     )
 import Data.Maybe
-    ( catMaybes
-    , mapMaybe
+    ( mapMaybe
     )
 import Data.Text
     ( Text
@@ -85,18 +81,14 @@ import Network.HTTP.Types.Status
     , status201
     )
 import System.Directory
-    ( canonicalizePath
-    , createDirectory
-    , doesFileExist
-    , getSymbolicLinkTarget
+    ( createDirectory
     , listDirectory
     )
 import System.Exit
     ( ExitCode
     )
 import System.FilePath
-    ( takeDirectory
-    , (</>)
+    ( (</>)
     )
 import System.IO
     ( BufferMode (LineBuffering)
@@ -190,8 +182,10 @@ checkObservedDrainCounts acquiredPaths closedPaths
 
 runSigtermDrainSmoke :: IO ()
 runSigtermDrainSmoke = evalContT $ do
+    clusterDir <- ContT $ withSystemTempDirectory "drain-cluster"
     ((runMonitorQ, _), _) <-
-        withLocalCluster
+        withLocalClusterIn
+            (Just clusterDir)
             "shutdown-drain-smoke"
             NoWallet
             defaultEnvVars
@@ -199,7 +193,7 @@ runSigtermDrainSmoke = evalContT $ do
     liftIO $ do
         node <- waitForCluster runMonitorQ
         let socket = nodeSocketFile (runningNodeSocketPath node)
-        genesis <- findByronGenesis socket
+            genesis = clusterDir </> "byron-genesis.json"
         port <- getRandomPort
         withSystemTempDirectory "shutdown-drain-wallet" $ \dir ->
             runWalletSmoke
@@ -391,49 +385,3 @@ closePath line
                         else Nothing
             _ -> Nothing
     | otherwise = Nothing
-
-findByronGenesis :: FilePath -> IO FilePath
-findByronGenesis socketPath = do
-    socket <- canonicalizePath socketPath
-    pids <- filter (all isDigit) <$> listDirectory "/proc"
-    found <- catMaybes <$> mapM (pidOwnsSocket socket) pids
-    case found of
-        [] ->
-            fail $ "no process holds node socket " <> socket
-        (pid : _) -> genesisFromPid pid
-
-pidOwnsSocket :: FilePath -> FilePath -> IO (Maybe FilePath)
-pidOwnsSocket socket pid = do
-    let cmdPath = "/proc" </> pid </> "cmdline"
-    present <- doesFileExist cmdPath
-    if not present
-        then pure Nothing
-        else do
-            raw <-
-                readFile cmdPath
-                    `catch` (\(_ :: SomeException) -> pure "")
-            pure
-                $ if socket `isInfixOf` raw
-                    then Just pid
-                    else Nothing
-
-genesisFromPid :: FilePath -> IO FilePath
-genesisFromPid pid = do
-    nodeCwd <-
-        getSymbolicLinkTarget ("/proc" </> pid </> "cwd")
-            `catch` (\(_ :: SomeException) -> pure "")
-    let candidates =
-            [ nodeCwd </> "byron-genesis.json"
-            , takeDirectory nodeCwd </> "byron-genesis.json"
-            , takeDirectory (takeDirectory nodeCwd)
-                </> "byron-genesis.json"
-            ]
-    existing <- filterM doesFileExist candidates
-    case existing of
-        (path : _) -> canonicalizePath path
-        [] ->
-            fail
-                $ "byron-genesis.json not found from pid "
-                    <> pid
-                    <> " cwd="
-                    <> nodeCwd
