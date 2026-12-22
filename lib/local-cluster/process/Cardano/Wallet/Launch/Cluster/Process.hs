@@ -5,6 +5,7 @@
 
 module Cardano.Wallet.Launch.Cluster.Process
     ( withLocalCluster
+    , withLocalClusterIn
     , EnvVars (..)
     , WalletPresence (..)
     , defaultEnvVars
@@ -136,12 +137,29 @@ withLocalCluster
     -> FaucetFunds
     -- ^ initial faucet funds
     -> ContT () IO ((RunMonitorQ IO, RunFaucetQ IO), ToTextTracer)
-withLocalCluster name walletOption envs faucetFundsValue = do
+withLocalCluster = withLocalClusterIn Nothing
+
+-- | Supply a caller-owned cluster directory when a test needs the
+-- generated genesis files. Nothing keeps local-cluster's usual lifetime.
+withLocalClusterIn
+    :: Maybe FilePath
+    -> FilePath
+    -> WalletPresence
+    -> EnvVars
+    -> FaucetFunds
+    -> ContT () IO ((RunMonitorQ IO, RunFaucetQ IO), ToTextTracer)
+withLocalClusterIn clusterDir name walletOption envs faucetFundsValue = do
     port <- liftIO getRandomPort
     faucetFundsPath <- ContT withTempFile
     liftIO $ saveFunds (FileOf $ absFile faucetFundsPath) faucetFundsValue
     (logsPathName, command) <-
-        localClusterCommand name walletOption envs port faucetFundsPath
+        localClusterCommand
+            clusterDir
+            name
+            walletOption
+            envs
+            port
+            faucetFundsPath
     liftIO
         $ putStrLn
         $ "Starting local-cluster with command: " ++ show command
@@ -163,7 +181,8 @@ withLocalCluster name walletOption envs faucetFundsValue = do
 -- | Generate a command to start a local cluster with the given the local cluster
 -- name, monitoring port, and faucet funds path.
 localClusterCommand
-    :: FilePath
+    :: Maybe FilePath
+    -> FilePath
     -- ^ filename to append to the logs dir
     -> WalletPresence
     -- ^ whether to start the wallet
@@ -174,7 +193,7 @@ localClusterCommand
     -> FilePath
     -- ^ faucet funds path
     -> ContT r IO (Maybe FilePath, Command)
-localClusterCommand name walletOptions envs port faucetFundsPath = do
+localClusterCommand clusterDir name walletOptions envs port faucetFundsPath = do
     configsPath <- liftIO $ getClusterConfigsPathFromEnv envs
     mLogsPath <- liftIO $ getClusterLogsFilePathFromEnv envs
     mMinSeverity <- liftIO $ getClusterLogsMinSeverity envs
@@ -198,6 +217,7 @@ localClusterCommand name walletOptions envs port faucetFundsPath = do
                 , "--cluster-configs"
                 , configsPath
                 ]
+                    <> maybe [] (\dir -> ["--cluster", dir]) clusterDir
                     <> case mLogsPath of
                         Nothing -> []
                         Just logsPath ->

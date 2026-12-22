@@ -156,6 +156,10 @@ import Data.Functor
 import Data.Generics.Internal.VL.Lens
     ( (^.)
     )
+import Data.IntCast
+    ( intCast
+    , intCastMaybe
+    )
 import Data.Kind
     ( Type
     )
@@ -645,19 +649,21 @@ instance
                         }
 
         insertCosigner cs cred = do
+            rows <- forM (Map.assocs cs) $ \(Cosigner c, xpub) -> do
+                ix <- case intCastMaybe c of
+                    Nothing -> fail $ "Cosigner index out of range: " <> show c
+                    Just n -> pure n
+                pure
+                    $ CosignerKey
+                        wid
+                        cred
+                        ( serializeXPub @(key 'AccountK)
+                            $ liftRawKey SharedKeyS xpub
+                        )
+                        ix
             deleteWhere
                 [CosignerKeyWalletId ==. wid, CosignerKeyCredential ==. cred]
-            dbChunked
-                insertMany_
-                [ CosignerKey
-                    wid
-                    cred
-                    ( serializeXPub @(key 'AccountK)
-                        $ liftRawKey SharedKeyS xpub
-                    )
-                    c
-                | ((Cosigner c), xpub) <- Map.assocs cs
-                ]
+            dbChunked insertMany_ rows
 
         mkSharedStatePendingIxs
             :: PendingIxs 'CredFromScriptK
@@ -784,7 +790,7 @@ selectCosigners wid cred = do
             []
   where
     cosignerFromEntity (CosignerKey _ _ key c) =
-        (Cosigner c, unsafeDeserializeXPub key)
+        (Cosigner (intCast c), unsafeDeserializeXPub key)
 
 -- | Check whether we have ever stored checkpoints for a multi-signature pool
 --

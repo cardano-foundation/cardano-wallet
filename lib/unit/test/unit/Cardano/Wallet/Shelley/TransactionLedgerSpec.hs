@@ -25,6 +25,9 @@
 
 module Cardano.Wallet.Shelley.TransactionLedgerSpec (spec) where
 
+import Cardano.Address.Crypto.Wallet.Types
+    ( DerivationScheme (DerivationScheme2)
+    )
 import Cardano.Address.Derivation
     ( XPrv
     , XPub
@@ -55,7 +58,8 @@ import Cardano.Api.Extra
     , toCardanoApiTx
     )
 import Cardano.Api.Gen
-    ( genTx
+    ( genStakePoolParameters
+    , genTx
     , genTxInEra
     )
 import Cardano.Balance.Tx.Balance
@@ -84,9 +88,6 @@ import Cardano.Balance.Tx.Sign
 import Cardano.Balance.Tx.SizeEstimation
     ( TxSkeleton (..)
     , estimateTxSize
-    )
-import Cardano.Crypto.Wallet.Types
-    ( DerivationScheme (DerivationScheme2)
     )
 import Cardano.Crypto.WalletHD.Encrypted
     ( encryptedCreateDirectWithTweak
@@ -403,6 +404,7 @@ import Data.Map.Strict
 import Data.Maybe
     ( fromJust
     , isJust
+    , isNothing
     , maybeToList
     )
 import Data.Proxy
@@ -490,7 +492,9 @@ import Test.Utils.Pretty
     )
 import Prelude
 
+import qualified Cardano.Address.Crypto.Wallet as CC
 import qualified Cardano.Api as Cardano
+import qualified Cardano.Api.Experimental.Certificate as Exp
 import qualified Cardano.Balance.Tx.Eras as Write
     ( Conway
     , RecentEra (RecentEraConway, RecentEraDijkstra)
@@ -503,7 +507,6 @@ import qualified Cardano.Balance.Tx.Tx as Write
     )
 import qualified Cardano.Crypto.Hash.Blake2b as Crypto
 import qualified Cardano.Crypto.Hash.Class as Crypto
-import qualified Cardano.Crypto.Wallet as CC
 import qualified Cardano.Crypto.WalletHD.Encrypted as EncHD
     ( DerivationScheme (..)
     , deriveExtKeyMaterial
@@ -531,6 +534,15 @@ import qualified Data.Text.Encoding as T
 
 spec :: Spec
 spec = describe "TransactionSpec" $ do
+    it "preserves optional BLS keys in Dijkstra pool parameters"
+        $ checkCoverage
+        $ forAll (genStakePoolParameters Cardano.ShelleyBasedEraDijkstra)
+        $ \params ->
+            let key = Exp.stakePoolBlsKey params
+                restored = Exp.fromShelleyPoolParams $ Exp.toShelleyPoolParams params
+            in  cover 20 (isJust key) "present"
+                    $ cover 20 (isNothing key) "absent"
+                    $ Exp.stakePoolBlsKey restored === key
     decodeSealedTxSpec
     forAllRecentEras feeEstimationRegressionSpec
     forAllRecentEras binaryCalculationsSpec

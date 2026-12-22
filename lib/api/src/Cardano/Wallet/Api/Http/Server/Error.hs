@@ -1163,13 +1163,11 @@ instance IsServerError ErrAddCosignerKey where
                     , "different key to each cosigner."
                     ]
         ErrAddCosignerKey (NoSuchCosigner credType (Cosigner cosignerIndex)) ->
-            let errorInfo =
+            let errorInfo ix =
                     SharedWalletNoSuchCosigner
                         ApiErrorSharedWalletNoSuchCosigner
-                            { cosignerIndex =
-                                ApiCosignerIndex cosignerIndex
-                            , credentialType =
-                                ApiCredentialType credType
+                            { cosignerIndex = ApiCosignerIndex ix
+                            , credentialType = ApiCredentialType credType
                             }
                 errorMessage =
                     T.unwords
@@ -1179,7 +1177,9 @@ instance IsServerError ErrAddCosignerKey where
                         , "template for a non-existing cosigner index:"
                         , pretty cosignerIndex
                         ]
-            in  apiError err403 errorInfo errorMessage
+            in  case intCastMaybe cosignerIndex of
+                    Just ix -> apiError err403 (errorInfo ix) errorMessage
+                    Nothing -> apiError err400 BadRequest errorMessage
         ErrAddCosignerKey CannotUpdateSharedWalletKey ->
             apiError err403 SharedWalletCannotUpdateKey
                 $ T.unwords

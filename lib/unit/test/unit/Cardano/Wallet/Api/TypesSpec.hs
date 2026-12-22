@@ -750,6 +750,44 @@ spec = do
             => Spec
         jsonTest = Utils.jsonRoundtripAndGolden jsonTestDataPath (Proxy @a)
 
+    describe "Ledger signature count bounds" $ do
+        let limit = fromIntegral (maxBound @Int)
+            script n = RequireAnyOf [RequireSignatureOf (Cosigner 0), RequireSomeOf n []]
+            decodeScript = Aeson.eitherDecode @(ApiT (Script Cosigner)) . Aeson.encode
+        it "parses the largest representable count"
+            $ decodeScript (script limit)
+            `shouldBe` Right (ApiT (script limit))
+        it "rejects overflow even in an optional branch"
+            $ decodeScript (script (limit + 1))
+            `shouldSatisfy` isLeft
+
+    describe "Shared wallet cosigner bounds" $ do
+        let script ix = RequireAllOf [RequireSignatureOf (Cosigner ix)]
+            entry key ref =
+                ApiScriptTemplateEntry
+                    (Map.singleton (Cosigner key) Self)
+                    (script ref)
+            decodeEntry = Aeson.eitherDecode @ApiScriptTemplateEntry . Aeson.encode
+        it "accepts index 255"
+            $ decodeEntry (entry 255 255)
+            `shouldBe` Right (entry 255 255)
+        it "rejects a key above 255"
+            $ decodeEntry (entry 256 255)
+            `shouldSatisfy` isLeft
+        it "rejects an unassigned nested reference above 255"
+            $ decodeEntry (entry 255 256)
+            `shouldSatisfy` isLeft
+        it "checks both bounds on templates with public keys"
+            $ forAll genMockXPub
+            $ \xpub ->
+                let tpl key ref =
+                        ApiScriptTemplate
+                            $ ScriptTemplate (Map.singleton (Cosigner key) xpub) (script ref)
+                    decodeTpl = Aeson.eitherDecode @ApiScriptTemplate . Aeson.encode
+                in  decodeTpl (tpl 255 255) == Right (tpl 255 255)
+                        && isLeft (decodeTpl (tpl 256 255))
+                        && isLeft (decodeTpl (tpl 255 256))
+
     describe "JSON golden roundtrip" $ do
         jsonTest @(AddressAmount (ApiAddress T0))
         jsonTest @(AddressAmountNoAssets (ApiAddress T0))

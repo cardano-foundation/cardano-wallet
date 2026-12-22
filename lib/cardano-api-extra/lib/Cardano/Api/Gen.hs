@@ -1539,11 +1539,16 @@ genStakePoolRelay = do
     genPort :: Gen Ledger.Port
     genPort = Ledger.Port <$> arbitraryBoundedIntegral
 
-genStakePoolParameters :: Gen Exp.StakePoolParameters
-genStakePoolParameters =
+genStakePoolParameters
+    :: ShelleyBasedEra era -> Gen Exp.StakePoolParameters
+genStakePoolParameters sbe =
     Exp.StakePoolParameters
         <$> genPoolId
         <*> genVerificationKeyHash AsVrfKey
+        <*> ( case sbe of
+                ShelleyBasedEraDijkstra -> arbitrary
+                _ -> pure Nothing
+            )
         <*> genCoin
         <*> genRational
         <*> genStakeAddress
@@ -1567,7 +1572,7 @@ genTxCertificate sbe =
                 <*> genDelegatee sbe
             , Compat.makeStakePoolRegistrationCertificate
                 . Exp.toShelleyPoolParams
-                <$> genStakePoolParameters
+                <$> genStakePoolParameters sbe
             , Compat.makeStakePoolRetirementCertificate
                 <$> genPoolId
                 <*> genEpochNo

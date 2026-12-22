@@ -657,13 +657,13 @@ import "cardano-addresses" Codec.Binary.Encoding
     )
 import Prelude
 
+import qualified Cardano.Address.Crypto.Wallet as CC
 import qualified Cardano.Address.Script as CA
 import qualified Cardano.Balance.Tx.Tx as Write
     ( DatumHash
     , datumHashFromBytes
     , datumHashToBytes
     )
-import qualified Cardano.Crypto.Wallet as CC
 import qualified Cardano.Wallet.Address.Derivation as AD
 import qualified Cardano.Wallet.Api.Types.Amount as ApiAmount
 import qualified Cardano.Wallet.Primitive.Types as W
@@ -2742,7 +2742,7 @@ instance FromJSON ApiCredential where
             <|> ( CredentialExtendedPubKey
                     <$> parseCredential 64 ["stake_xvk", "addr_xvk"] v
                 )
-            <|> (CredentialScript <$> parseJSON v)
+            <|> (CredentialScript <$> (parseJSON v >>= checkScriptCounts))
 
 parseCredential
     :: Int
@@ -3284,9 +3284,44 @@ instance FromJSON XPubOrSelf where
                 else
                     fail "'self' is expected."
 
+-- Preserve the upstream canonical spelling check. The wallet also limits
+-- indices to one byte, including references without an assigned public key.
+checkCosigner :: Cosigner -> Aeson.Parser ()
+checkCosigner (Cosigner ix) =
+    when (ix > 255)
+        $ fail "Cosigner number should be between '0' and '255'"
+
+parseCosignerKey :: Aeson.Key -> Aeson.Parser Cosigner
+parseCosignerKey key = do
+    c <- parseJSON $ String $ Aeson.toText key
+    checkCosigner c
+    pure c
+
+-- The ledger stores thresholds as Int. Check every branch, even when
+-- another child already satisfies a RequireAnyOf.
+checkScriptCounts :: Script a -> Aeson.Parser (Script a)
+checkScriptCounts script = script <$ check script
+  where
+    check = \case
+        CA.RequireSignatureOf _ -> pure ()
+        CA.RequireAllOf xs -> mapM_ check xs
+        CA.RequireAnyOf xs -> mapM_ check xs
+        CA.RequireSomeOf count xs -> do
+            when (toInteger count > toInteger (maxBound @Int))
+                $ fail "Signature count exceeds the ledger Int limit"
+            mapM_ check xs
+        CA.ActiveFromSlot _ -> pure ()
+        CA.ActiveUntilSlot _ -> pure ()
+
+parseSharedScript :: Aeson.Value -> Aeson.Parser (Script Cosigner)
+parseSharedScript value = do
+    script <- parseJSON value >>= checkScriptCounts
+    mapM_ checkCosigner $ CA.foldScript (:) [] script
+    pure script
+
 instance FromJSON ApiScriptTemplateEntry where
     parseJSON = withObject "ApiScriptTemplateEntry" $ \o -> do
-        template' <- parseJSON <$> o .: "template"
+        template' <- parseSharedScript <$> o .: "template"
         cosigners' <- parseCosignerPairs <$> o .: "cosigners"
         (ApiScriptTemplateEntry . Map.fromList <$> cosigners') <*> template'
       where
@@ -3294,10 +3329,7 @@ instance FromJSON ApiScriptTemplateEntry where
             case Aeson.toList o of
                 [] -> fail "Cosigners object array should not be empty"
                 cs -> for (reverse cs) $ \(numTxt, str) -> do
-                    cosigner' <-
-                        parseJSON @Cosigner
-                            $ String
-                            $ Aeson.toText numTxt
+                    cosigner' <- parseCosignerKey numTxt
                     xpubOrSelf <- parseJSON str
                     pure (cosigner', xpubOrSelf)
 
@@ -3332,7 +3364,7 @@ instance ToJSON ApiScriptTemplate where
 
 instance FromJSON ApiScriptTemplate where
     parseJSON = withObject "ApiScriptTemplate" $ \o -> do
-        template' <- parseJSON <$> o .: "template"
+        template' <- parseSharedScript <$> o .: "template"
         cosigners' <- parseCosignerPairs <$> o .: "cosigners"
         scriptTemplate <-
             (CA.ScriptTemplate . Map.fromList <$> cosigners')
@@ -3347,10 +3379,7 @@ instance FromJSON ApiScriptTemplate where
             case Aeson.toList o of
                 [] -> fail "Cosigners object array should not be empty"
                 cs -> for (reverse cs) $ \(numTxt, str) -> do
-                    cosigner' <-
-                        parseJSON @Cosigner
-                            $ String
-                            $ Aeson.toText numTxt
+                    cosigner' <- parseCosignerKey numTxt
                     xpub <- parseXPub str
                     pure (cosigner', xpub)
 
@@ -3873,12 +3902,12 @@ instance HasSNetworkId n => FromJSON (ApiMintBurnOperation n) where
             _ -> fail "May be either a \"mint\" or a \"burn\"."
 
 instance FromJSON (ApiT (Script KeyHash)) where
-    parseJSON = fmap ApiT . parseJSON
+    parseJSON v = ApiT <$> (parseJSON v >>= checkScriptCounts)
 instance ToJSON (ApiT (Script KeyHash)) where
     toJSON = toJSON . getApiT
 
 instance FromJSON (ApiT (Script Cosigner)) where
-    parseJSON = fmap ApiT . parseJSON
+    parseJSON v = ApiT <$> (parseJSON v >>= checkScriptCounts)
 instance ToJSON (ApiT (Script Cosigner)) where
     toJSON = toJSON . getApiT
 

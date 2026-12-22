@@ -429,6 +429,16 @@ haskell-nix.cabalProject' [
           # Windows cross-compilation fixes (from cardano-node)
           (
             { lib, pkgs, ... }:
+            let
+              # Use Win32 mutexes. Keep loadable extensions compiled out.
+              sqlite = pkgs.sqlite.overrideAttrs (old: {
+                postConfigure = (old.postConfigure or "") + ''
+                  grep -Fq -- '-DSQLITE_OMIT_LOAD_EXTENSION=1' Makefile
+                  substituteInPlace Makefile \
+                    --replace-fail '-DSQLITE_THREADSAFE=0' '-DSQLITE_THREADSAFE=1'
+                '';
+              });
+            in
             lib.mkIf pkgs.stdenv.hostPlatform.isWindows {
               packages.unix-compat.postPatch = ''
                 sed -i 's/msvcrt//g' unix-compat.cabal
@@ -445,6 +455,46 @@ haskell-nix.cabalProject' [
               # haskell.nix patches streaming-commons < 0.2.3.1 for Windows
               # header file casing (Share.h). Don't clear the patch until
               # index-state is new enough to resolve 0.2.3.1.
+
+              # cardano-addresses >= 4.0.3 carries a copy of the C code of
+              # cardano-crypto (key derivation and ed25519) under the same global
+              # names. Template Haskell in a cross build loads whole package
+              # objects with GHC's own linker, which stops at the second
+              # definition of `clear`. Give the cardano-addresses copy its own
+              # names, in the C code and in the foreign imports.
+              packages.cardano-addresses.postPatch = ''
+                grep -Eq '^version:[[:space:]]+4\.0\.8[[:space:]]*$' cardano-addresses.cabal
+                grep -q 'cardano_crypto_' cbits/ed25519/*
+                for symbol in clear scalar_add_no_overflow wallet_encrypted_sign; do
+                  grep -qw "$symbol" cbits/encrypted_sign.c
+                done
+                grep -q '"wallet_encrypted_sign"' lib/Cardano/Address/Crypto/Wallet/Encrypted.hs
+                sed -i 's/cardano_crypto_/cardano_addresses_/g' \
+                  cbits/encrypted_sign.c cbits/ed25519/*
+                sed -i -E 's/\b(clear|scalar_add_no_overflow)\b/cardano_addresses_\1/g' \
+                  cbits/encrypted_sign.c
+                sed -i -E 's/\bwallet_encrypted_([a-z_]+)\b/cardano_addresses_wallet_encrypted_\1/g' \
+                  cbits/encrypted_sign.c lib/Cardano/Address/Crypto/Wallet/Encrypted.hs
+              '';
+
+              # direct-sqlite (a dependency of ouroboros-consensus) and
+              # persistent-sqlite each bundle their own copy of SQLite, which
+              # clash in the same way. Link both against one SQLite library.
+              # With SQLITE_OMIT_LOAD_EXTENSION the toggle symbol is absent.
+              # Disabling is a no-op. Report SQLITE_AUTH on enable requests.
+              packages.direct-sqlite.postPatch = ''
+                grep -Eq '^version:[[:space:]]+2\.3\.29[[:space:]]*$' direct-sqlite.cabal
+                substituteInPlace Database/SQLite3/Bindings.hs \
+                  --replace-fail 'foreign import ccall "sqlite3_enable_load_extension"' "" \
+                  --replace-fail '    c_sqlite3_enable_load_extension :: Ptr CDatabase -> Bool -> IO CError' \
+                    'c_sqlite3_enable_load_extension :: Ptr CDatabase -> Bool -> IO CError
+                c_sqlite3_enable_load_extension _ enabled =
+                    pure $ encodeError $ if enabled then ErrorAuthorization else ErrorOK'
+              '';
+              packages.direct-sqlite.flags.systemlib = true;
+              packages.persistent-sqlite.flags.systemlib = true;
+              packages.direct-sqlite.components.library.libs = lib.mkForce [ sqlite ];
+              packages.persistent-sqlite.components.library.libs = lib.mkForce [ sqlite ];
             }
           )
 

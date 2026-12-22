@@ -122,7 +122,8 @@
       flake = false;
     };
     customConfig.url = "github:input-output-hk/empty-flake";
-    cardano-node-runtime.url = "github:IntersectMBO/cardano-node?ref=11.1.3";
+    cardano-node-runtime.url = "github:IntersectMBO/cardano-node?ref=11.2.4";
+    cardano-node-runtime.inputs.CHaP.follows = "CHaP";
     mithril = {
       url = "github:input-output-hk/mithril?ref=2617.0";
       inputs.nixpkgs.follows = "nixpkgs-unstable";

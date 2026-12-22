@@ -106,8 +106,6 @@ import Cardano.Wallet.Read
     ( Allegra
     , Alonzo
     , Babbage
-    , Conway
-    , Era (..)
     , EraValue
     , IsEra (..)
     , Mary
