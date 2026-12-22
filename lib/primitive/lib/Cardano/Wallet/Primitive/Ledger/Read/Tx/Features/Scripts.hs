@@ -34,7 +34,8 @@ import Cardano.Ledger.Mary.Value
     ( PolicyID (..)
     )
 import Cardano.Wallet.Primitive.Ledger.Convert
-    ( toPlutusScriptInfo
+    ( toDijkstraWalletScript
+    , toPlutusScriptInfo
     , toWalletScript
     , toWalletTokenPolicyId
     )
@@ -132,8 +133,10 @@ dijkstraAnyExplicitScript witCtx (scriptRef, scriptH, script) =
   where
     toAnyScript = \case
         Alonzo.NativeScript timelockScript ->
-            NativeExplicitScript
-                (toWalletScript (toKeyRole witCtx) timelockScript)
+            either
+                GuardedExplicitScript
+                NativeExplicitScript
+                (toDijkstraWalletScript (toKeyRole witCtx) timelockScript)
                 scriptRef
         Alonzo.PlutusScript s ->
             PlutusExplicitScript

@@ -46,26 +46,49 @@ data EraInfo info = EraInfo
     , mary :: Maybe info
     , alonzo :: Maybe info
     , babbage :: Maybe info
+    , conway :: Maybe info
+    , dijkstra :: Maybe info
     }
     deriving (Eq, Generic, Show, Functor)
 
 emptyEraInfo :: EraInfo info
-emptyEraInfo = EraInfo Nothing Nothing Nothing Nothing Nothing Nothing
+emptyEraInfo =
+    EraInfo
+        Nothing
+        Nothing
+        Nothing
+        Nothing
+        Nothing
+        Nothing
+        Nothing
+        Nothing
 
 instance NFData info => NFData (EraInfo info)
 
 instance Buildable (EraInfo EpochNo) where
-    build (EraInfo byron' shelley' allegra' mary' alonzo' babbage') =
-        blockListF'
-            "-"
-            id
-            [ "byron" <> boundF byron'
-            , "shelley" <> boundF shelley'
-            , "allegra" <> boundF allegra'
-            , "mary" <> boundF mary'
-            , "alonzo" <> boundF alonzo'
-            , "babbage" <> boundF babbage'
-            ]
-      where
-        boundF (Just e) = " from " <> build e
-        boundF Nothing = " <not started>"
+    build
+        ( EraInfo
+                byron'
+                shelley'
+                allegra'
+                mary'
+                alonzo'
+                babbage'
+                conway'
+                dijkstra'
+            ) =
+            blockListF'
+                "-"
+                id
+                [ "byron" <> boundF byron'
+                , "shelley" <> boundF shelley'
+                , "allegra" <> boundF allegra'
+                , "mary" <> boundF mary'
+                , "alonzo" <> boundF alonzo'
+                , "babbage" <> boundF babbage'
+                , "conway" <> boundF conway'
+                , "dijkstra" <> boundF dijkstra'
+                ]
+          where
+            boundF (Just e) = " from " <> build e
+            boundF Nothing = " <not started>"

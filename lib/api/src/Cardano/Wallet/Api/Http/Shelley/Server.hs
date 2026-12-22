@@ -940,6 +940,7 @@ import qualified Cardano.Wallet.Primitive.Ledger.Convert as Convert
 import qualified Cardano.Wallet.Primitive.Types as W
 import qualified Cardano.Wallet.Primitive.Types.AssetName as AssetName
 import qualified Cardano.Wallet.Primitive.Types.TokenBundle as TokenBundle
+import qualified Cardano.Wallet.Primitive.Types.TokenMapWithScripts as Native
 import qualified Cardano.Wallet.Primitive.Types.Tx.SealedTx as W
     ( SealedTx
     )
@@ -4321,9 +4322,11 @@ submitSharedTransaction ctx apiw@(ApiT wid) apitx = do
     ti :: TimeInterpreter (ExceptT PastHorizonException IO)
     ti = timeInterpreter nl
 
+    retrieveAllKeyHashes (GuardedExplicitScript s _) = Native.signatureKeys s
     retrieveAllKeyHashes (NativeExplicitScript s _) = foldScript (:) [] s
     retrieveAllKeyHashes _ = []
 
+    isTimelock (GuardedExplicitScript _ _) = True
     isTimelock (NativeExplicitScript _ _) = True
     isTimelock _ = False
 

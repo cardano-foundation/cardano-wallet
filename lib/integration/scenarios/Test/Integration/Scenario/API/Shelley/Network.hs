@@ -90,7 +90,8 @@ spec = describe "SHELLEY_NETWORK" $ do
                         ApiMary -> expectField (#eras . #mary) toBe
                         ApiAlonzo -> expectField (#eras . #alonzo) toBe
                         ApiBabbage -> expectField (#eras . #babbage) toBe
-                        ApiConway -> const $ pure () -- TODO https://cardanofoundation.atlassian.net/browse/ADP-2841
+                        ApiConway -> expectField (#eras . #conway) toBe
+                        ApiDijkstra -> expectField (#eras . #dijkstra) toBe
         let knownEras = [minBound .. _mainEra ctx]
         let unknownEras = [minBound .. maxBound] \\ knownEras
         -- exec prices values from alonzo-genesis.yml

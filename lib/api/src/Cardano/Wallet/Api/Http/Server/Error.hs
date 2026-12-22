@@ -632,7 +632,7 @@ instance IsServerError ErrWriteTxEra where
                     , supportedRecentEras = ApiEra.allRecentEras
                     }
             eraNameToApiEra :: String -> ApiEra.ApiEra
-            eraNameToApiEra "Dijkstra" = ApiEra.ApiConway
+            eraNameToApiEra "Dijkstra" = ApiEra.ApiDijkstra
             eraNameToApiEra _ = ApiEra.ApiConway
         ErrPartialTxNotInNodeEra nodeEra ->
             apiError err403 TxNotInNodeEra
@@ -813,6 +813,9 @@ instance IsServerError ErrPostTx where
                     , "debugging:\n"
                     , err
                     ]
+        ErrExternalTxRejected err ->
+            apiError err403 RejectedByCoreNode
+                $ "The local node rejected the externally signed transaction. " <> err
         ErrPostTxMempoolFull ->
             apiError
                 err425

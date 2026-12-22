@@ -11,8 +11,10 @@
 -- License: Apache-2.0
 module Cardano.Wallet.Api.Types.Primitive () where
 
+import Cardano.Address.KeyHash (KeyHash)
 import Cardano.Address.Script
-    ( ScriptHash (..)
+    ( Script (..)
+    , ScriptHash (..)
     )
 import Cardano.Pool.Metadata.Types
     ( StakePoolMetadataHash
@@ -54,8 +56,20 @@ import Cardano.Wallet.Primitive.Types
     , SlotNo (..)
     , unsafeEpochNo
     )
+import Cardano.Wallet.Primitive.Types.AnyExplicitScripts
+    ( AnyExplicitScript (..)
+    )
 import Cardano.Wallet.Primitive.Types.Hash
     ( Hash (..)
+    )
+import Cardano.Wallet.Primitive.Types.TokenMapWithScripts
+    ( AnyScript (..)
+    , NativeRequirement (..)
+    , PlutusScriptInfo (..)
+    , ReferenceInput (..)
+    , ScriptReference (..)
+    , signatureOnly
+    , traverseScript
     )
 import Cardano.Wallet.Primitive.Types.Tx.Tx
     ( TxMetadata (..)
@@ -69,13 +83,6 @@ import Cardano.Wallet.Primitive.Types.Tx.TxMetadata
     , metadataFromJson
     , metadataToJson
     , prettyTxMetadataJsonError
-    )
-import Cardano.Wallet.Transaction
-    ( AnyExplicitScript (..)
-    , AnyScript (..)
-    , PlutusScriptInfo (..)
-    , ReferenceInput (..)
-    , ScriptReference (..)
     )
 import Cardano.Wallet.Util
     ( ShowFmt (..)
@@ -127,6 +134,7 @@ import qualified Cardano.Wallet.Primitive.Types.AssetName as W
 import qualified Cardano.Wallet.Primitive.Types.TokenFingerprint as W
 import qualified Cardano.Wallet.Primitive.Types.TokenPolicyId as W
 import qualified Codec.Binary.Bech32 as Bech32
+import qualified Data.Aeson.KeyMap as KM
 import qualified Data.Aeson.Types as Aeson
 import qualified Data.ByteString as BS
 import qualified Data.Text as T
@@ -187,6 +195,58 @@ instance FromJSON ReferenceInput where
         ReferenceInput
             <$> (TxIn <$> fmap getApiT (v .: "id") <*> v .: "index")
 
+instance ToJSON NativeRequirement where
+    toJSON (Signature key) = toJSON key
+    toJSON (GuardKeyHash h) = object ["guard" .= object ["key_hash" .= hexText h]]
+    toJSON (GuardScriptHash h) = object ["guard" .= object ["script_hash" .= hexText h]]
+
+-- | Only decoded scripts support guards. Keep ordinary script templates
+-- on their existing parser. Reject ambiguous objects at every nesting depth.
+parseNative
+    :: (Script KeyHash -> ScriptReference -> a)
+    -> (Script NativeRequirement -> ScriptReference -> a)
+    -> ScriptReference
+    -> Value
+    -> Aeson.Parser a
+parseNative ordinary guarded ref value = do
+    tree <- parseTree value
+    pure
+        $ maybe
+            (guarded tree ref)
+            (`ordinary` ref)
+            (traverseScript signatureOnly tree)
+  where
+    parseTree (Object obj) = case KM.toList obj of
+        [("guard", guard)] -> RequireSignatureOf <$> withObject "guard" parseGuard guard
+        [("all", xs)] -> RequireAllOf <$> (parseJSON xs >>= traverse parseTree)
+        [("any", xs)] -> RequireAnyOf <$> (parseJSON xs >>= traverse parseTree)
+        [("some", v)] -> withObject "some" parseSome v
+        [("active_from", v)] -> ActiveFromSlot <$> parseJSON v
+        [("active_until", v)] -> ActiveUntilSlot <$> parseJSON v
+        _ -> fail "Expected one native script constructor"
+    parseTree v = do
+        RequireSignatureOf key <- parseJSON v
+        pure $ RequireSignatureOf (Signature key)
+    parseSome obj = do
+        when (KM.size obj /= 2) $ fail "Expected at_least and from"
+        RequireSomeOf
+            <$> obj .: "at_least"
+            <*> (obj .: "from" >>= traverse parseTree)
+    parseGuard obj = case KM.toList obj of
+        [("key_hash", v)] -> GuardKeyHash <$> parseHash v
+        [("script_hash", v)] -> GuardScriptHash <$> parseHash v
+        _ -> fail "Expected exactly one of key_hash and script_hash"
+    parseHash = withText "guard hash" $ \txt -> case fromHexText txt of
+        Right bytes | BS.length bytes == 28 -> pure bytes
+        _ -> fail "Expected a 28-byte guard hash encoded in hexadecimal"
+
+guardedJSON :: Script NativeRequirement -> ScriptReference -> Value
+guardedJSON tree ref =
+    object
+        $ ["script_type" .= String "native", "script" .= tree] ++ case ref of
+            ViaSpending -> []
+            ViaReferenceInput input -> ["reference" .= input]
+
 instance FromJSON (ApiT AnyScript) where
     parseJSON = (fmap . fmap) ApiT . withObject "AnyScript" $ \obj -> do
         scriptType <- obj .:? "script_type"
@@ -196,7 +256,7 @@ instance FromJSON (ApiT AnyScript) where
                 "plutus" ->
                     flip PlutusScript ViaSpending . getApiT <$> obj .: "script_info"
                 "native" ->
-                    flip NativeScript ViaSpending <$> obj .: "script"
+                    obj .: "script" >>= parseNative NativeScript GuardedScript ViaSpending
                 "reference script" -> do
                     scriptH <-
                         (obj .: "script_hash")
@@ -218,7 +278,8 @@ instance FromJSON (ApiT AnyScript) where
                     flip PlutusScript (ViaReferenceInput ref) . getApiT
                         <$> obj .: "script_info"
                 "native" ->
-                    flip NativeScript (ViaReferenceInput ref) <$> obj .: "script"
+                    obj .: "script"
+                        >>= parseNative NativeScript GuardedScript (ViaReferenceInput ref)
                 _ ->
                     fail
                         "AnyScript needs either 'native' or 'plutus' in 'script_type'"
@@ -228,6 +289,7 @@ instance FromJSON (ApiT AnyScript) where
 
 instance ToJSON (ApiT AnyScript) where
     toJSON (ApiT anyScript) = case anyScript of
+        GuardedScript tree ref -> guardedJSON tree ref
         NativeScript s ViaSpending ->
             object
                 [ "script_type" .= String "native"
@@ -267,7 +329,8 @@ instance FromJSON (ApiT AnyExplicitScript) where
                     flip PlutusExplicitScript ViaSpending . getApiT
                         <$> obj .: "script_info"
                 "native" ->
-                    flip NativeExplicitScript ViaSpending <$> obj .: "script"
+                    obj .: "script"
+                        >>= parseNative NativeExplicitScript GuardedExplicitScript ViaSpending
                 _ ->
                     fail
                         "AnyExplicitScript needs either 'native' or 'plutus' in 'script_type'"
@@ -276,7 +339,11 @@ instance FromJSON (ApiT AnyExplicitScript) where
                     flip PlutusExplicitScript (ViaReferenceInput ref) . getApiT
                         <$> obj .: "script_info"
                 "native" ->
-                    flip NativeExplicitScript (ViaReferenceInput ref) <$> obj .: "script"
+                    obj .: "script"
+                        >>= parseNative
+                            NativeExplicitScript
+                            GuardedExplicitScript
+                            (ViaReferenceInput ref)
                 _ ->
                     fail
                         "AnyExplicitScript needs either 'native' or 'plutus' in 'script_type'"
@@ -286,6 +353,7 @@ instance FromJSON (ApiT AnyExplicitScript) where
 
 instance ToJSON (ApiT AnyExplicitScript) where
     toJSON (ApiT anyScript) = case anyScript of
+        GuardedExplicitScript tree ref -> guardedJSON tree ref
         NativeExplicitScript s ViaSpending ->
             object
                 [ "script_type" .= String "native"

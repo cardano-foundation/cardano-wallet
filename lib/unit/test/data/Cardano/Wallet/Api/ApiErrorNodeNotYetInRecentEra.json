@@ -13,13 +13,10 @@
         {
             "node_era": "byron",
             "supported_recent_eras": [
-                "conway",
                 "allegra",
                 "alonzo",
-                "alonzo",
                 "babbage",
-                "conway",
-                "alonzo"
+                "conway"
             ]
         },
         {
@@ -32,30 +29,26 @@
         {
             "node_era": "allegra",
             "supported_recent_eras": [
-                "babbage",
-                "alonzo"
+                "alonzo",
+                "babbage"
             ]
         },
         {
             "node_era": "shelley",
             "supported_recent_eras": [
-                "conway",
-                "shelley",
-                "shelley",
                 "byron",
-                "alonzo"
+                "shelley",
+                "alonzo",
+                "conway"
             ]
         },
         {
             "node_era": "alonzo",
             "supported_recent_eras": [
-                "alonzo",
-                "alonzo",
+                "byron",
                 "shelley",
-                "byron",
-                "alonzo",
-                "byron",
                 "mary",
+                "alonzo",
                 "babbage",
                 "conway"
             ]
@@ -63,41 +56,32 @@
         {
             "node_era": "alonzo",
             "supported_recent_eras": [
-                "allegra",
                 "byron",
-                "alonzo",
-                "alonzo",
-                "mary",
-                "mary",
-                "mary",
                 "shelley",
                 "allegra",
+                "mary",
+                "alonzo",
                 "babbage"
             ]
         },
         {
             "node_era": "alonzo",
             "supported_recent_eras": [
-                "conway",
                 "byron",
+                "allegra",
                 "babbage",
-                "allegra"
+                "conway"
             ]
         },
         {
             "node_era": "byron",
             "supported_recent_eras": [
-                "allegra",
-                "babbage",
                 "byron",
                 "shelley",
                 "allegra",
                 "mary",
-                "allegra",
-                "babbage",
-                "byron",
                 "alonzo",
-                "allegra"
+                "babbage"
             ]
         }
     ],

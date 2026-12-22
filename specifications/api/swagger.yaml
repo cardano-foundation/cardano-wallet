@@ -704,6 +704,35 @@ x-ScriptValue: &ScriptValue
 # where scripts can come from any source (not just shared wallets)
 x-ScriptValueGeneral: &ScriptValueGeneral
   oneOf:
+    - title: Dijkstra guard
+      description: |
+        This condition requires the credential to be present in the transaction's
+        guard set. A key guard is distinct from a required signature. Either
+        credential can appear inside all, any or some. Hashes are 28 bytes.
+      type: object
+      additionalProperties: false
+      required: [guard]
+      properties:
+        guard:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [key_hash]
+              properties:
+                key_hash: &guardHash
+                  type: string
+                  pattern: "^[0-9a-fA-F]{56}$"
+            - type: object
+              additionalProperties: false
+              required: [script_hash]
+              properties:
+                script_hash: *guardHash
+
+    - title: Key hash with unknown role
+      description: A signature requirement whose key role cannot be inferred.
+      type: string
+      pattern: "^[0-9a-fA-F]{56}$"
+
     - title: Key Hash
       description: Leaf value for a script designating a required verification key hash.
       type: string
@@ -712,11 +741,12 @@ x-ScriptValueGeneral: &ScriptValueGeneral
 
     - title: All
       type: object
+      additionalProperties: false
       required:
         - all
       properties:
         all:
-          description: Script primitive for which all signing keys corresponding to all list elements' verification keys are expected to make the script valid.
+          description: All child conditions must hold.
           type: array
           minItems: 1
           items:
@@ -724,11 +754,12 @@ x-ScriptValueGeneral: &ScriptValueGeneral
 
     - title: Any
       type: object
+      additionalProperties: false
       required:
         - any
       properties:
         any:
-          description: Script primitive for which a signing key corresponding to any of the list elements' verification keys is expected to make the script valid. It is equivalent to `some` with `"at_least"=1`.
+          description: At least one child condition must hold.
           type: array
           minItems: 1
           items:
@@ -736,12 +767,14 @@ x-ScriptValueGeneral: &ScriptValueGeneral
 
     - title: Some
       type: object
+      additionalProperties: false
       required:
         - some
       properties:
         some:
-          description: Script primitive for which at least a given number of signing keys corresponding to the list elements' verification keys are expected to make the script valid.
+          description: At least the given number of child conditions must hold.
           type: object
+          additionalProperties: false
           required:
             - at_least
             - from
@@ -758,6 +791,7 @@ x-ScriptValueGeneral: &ScriptValueGeneral
 
     - title: Active from slot
       type: object
+      additionalProperties: false
       required:
         - active_from
       properties:
@@ -768,6 +802,7 @@ x-ScriptValueGeneral: &ScriptValueGeneral
 
     - title: Active until slot
       type: object
+      additionalProperties: false
       required:
         - active_until
       properties:
@@ -2413,6 +2448,7 @@ components:
         - alonzo
         - babbage
         - conway
+        - dijkstra
 
     NetworkInfo: &NetworkInfo
       type: object
@@ -2468,6 +2504,7 @@ components:
         alonzo: *nullableEpochInfo
         babbage: *nullableEpochInfo
         conway: *nullableEpochInfo
+        dijkstra: *nullableEpochInfo
       description: |
 
         If and when each era started or will start.
@@ -2775,7 +2812,7 @@ components:
             script_type:
               type: string
               enum: ["native"]
-            script: *ScriptValue
+            script: *ScriptValueGeneral
             reference: *referenceInput
         - type: object
           title: plutus script
@@ -5359,7 +5396,7 @@ x-errRejectedByCoreNode: &errRejectedByCoreNode
   properties:
     message:
       type: string
-      description: Should never happen unless the server screwed up with the creation of transaction.
+      description: The local node rejected the externally signed transaction.
     code:
       type: string
       enum: ['rejected_by_core_node']
@@ -6672,6 +6709,14 @@ x-responsesPostExternalTransaction: &responsesPostExternalTransaction
     - *responsesErr406
     - *responsesErr415UnsupportedMediaType
     - *responsesErr425MempoolIsFull
+  403:
+    description: Unsupported transaction era or rejection by the local node.
+    content:
+      application/json:
+        schema:
+          oneOf:
+            - *errRejectedByCoreNode
+            - *errUnsupportedEra
   202:
     description: Accepted
     content:

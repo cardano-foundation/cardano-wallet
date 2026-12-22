@@ -263,9 +263,9 @@ mkTransaction
                         , sealWriteTx era signed
                         )
                 RecentEraDijkstra ->
-                    error
-                        "mkTransaction: Dijkstra \
-                        \not yet supported"
+                    ( getTxExtended (Read.Tx signed :: Read.Tx Read.Dijkstra)
+                    , sealWriteTx era signed
+                    )
         let withResolvedInputs tx =
                 tx
                     { W.resolvedInputs =

@@ -295,6 +295,7 @@ mapChainFollower fpoint12 fpoint21 ftip fblocks cf =
 -- | Error while trying to send a transaction
 data ErrPostTx
     = ErrPostTxValidationError Text
+    | ErrExternalTxRejected Text
     | ErrPostTxMempoolFull
     | ErrPostTxEraUnsupported (Read.EraValue Read.Era)
     deriving (Generic, Show, Eq)
@@ -302,6 +303,7 @@ data ErrPostTx
 instance ToText ErrPostTx where
     toText = \case
         ErrPostTxValidationError msg -> msg
+        ErrExternalTxRejected msg -> msg
         ErrPostTxMempoolFull ->
             "mempool was full and refused posted transaction"
         ErrPostTxEraUnsupported (Read.EraValue unsupported) ->

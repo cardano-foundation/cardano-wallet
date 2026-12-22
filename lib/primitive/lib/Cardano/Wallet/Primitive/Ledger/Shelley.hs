@@ -484,7 +484,7 @@ toCardanoEra = \case
     BlockAlonzo{} -> AnyCardanoEra AlonzoEra
     BlockBabbage{} -> AnyCardanoEra BabbageEra
     BlockConway{} -> AnyCardanoEra ConwayEra
-    _ -> error "toCardanoEra: era not yet supported"
+    BlockDijkstra{} -> AnyCardanoEra DijkstraEra
 
 -- NOTE: Unsafe conversion from Natural -> Word16
 fromMaxSize :: Word32 -> Quantity "byte" Word16

@@ -3952,15 +3952,14 @@ spec = describe "NEW_SHELLEY_TRANSACTIONS" $ do
                 submitBabbagePayload'
         verify
             submittedBabbageTxExternal
-            [ expectResponseCode HTTP.status500
+            [ expectResponseCode HTTP.status403
             ]
+        decodeErrorInfo submittedBabbageTxExternal
+            `shouldBe` RejectedByCoreNode
 
-        -- Transactions built in pre-Alonzo eras are no longer rejected by the
-        -- wallet as an unsupported era: cardano-ledger-alonzo 1.16.0.0 made the
-        -- AlonzoTx mempool decoder backwards compatible with prior eras, so a
-        -- Mary transaction now decodes as Conway and is forwarded to the node.
-        -- It therefore behaves like the Babbage case above -- the node decides.
-        -- See #5410.
+        -- The Conway decoder accepts this Mary envelope but changes its
+        -- bytes. The most recent byte-preserving decoder here is Mary,
+        -- which the submission queue does not support.
         submittedMaryTxExternal <-
             request @ApiTxId
                 ctx
@@ -3969,8 +3968,11 @@ spec = describe "NEW_SHELLEY_TRANSACTIONS" $ do
                 submitMaryPayload'
         verify
             submittedMaryTxExternal
-            [ expectResponseCode HTTP.status500
+            [ expectResponseCode HTTP.status403
             ]
+        decodeErrorInfo submittedMaryTxExternal `shouldSatisfy` \case
+            UnsupportedEra details -> view #unsupportedEra details == ApiMary
+            _ -> False
 
     it
         "TRANS_NEW_JOIN_01a - Can join stakepool, rejoin another and quit without voting in Babbage - old tx workflow"

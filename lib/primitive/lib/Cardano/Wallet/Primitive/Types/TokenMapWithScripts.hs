@@ -6,6 +6,10 @@ module Cardano.Wallet.Primitive.Types.TokenMapWithScripts
     ( TokenMapWithScripts (..)
     , emptyTokenMapWithScripts
     , AnyScript (..)
+    , NativeRequirement (..)
+    , traverseScript
+    , signatureKeys
+    , signatureOnly
     , PlutusScriptInfo (..)
     , PlutusVersion (..)
     , ScriptReference (..)
@@ -17,8 +21,9 @@ import Cardano.Address.KeyHash
     ( KeyHash
     )
 import Cardano.Address.Script
-    ( Script
+    ( Script (..)
     , ScriptHash
+    , foldScript
     )
 import Cardano.Wallet.Primitive.Types.TokenMap
     ( TokenMap
@@ -32,6 +37,7 @@ import Cardano.Wallet.Primitive.Types.Tx.TxIn
 import Control.DeepSeq
     ( NFData
     )
+import Data.ByteString (ByteString)
 import Data.Map.Strict
     ( Map
     )
@@ -97,8 +103,39 @@ data ScriptReference
     deriving (Eq, Generic, Show)
     deriving anyclass (NFData)
 
+-- | A guard checks membership in the transaction's guard set. Neither
+-- kind of credential is a request for a signature on this script.
+data NativeRequirement
+    = Signature KeyHash
+    | GuardKeyHash ByteString
+    | GuardScriptHash ByteString
+    deriving (Eq, Generic, Show)
+    deriving anyclass (NFData)
+
+signatureKeys :: Script NativeRequirement -> [KeyHash]
+signatureKeys = foldScript collect []
+  where
+    collect (Signature key) keys = key : keys
+    collect _ keys = keys
+
+signatureOnly :: NativeRequirement -> Maybe KeyHash
+signatureOnly (Signature key) = Just key
+signatureOnly (GuardKeyHash _) = Nothing
+signatureOnly (GuardScriptHash _) = Nothing
+
+traverseScript
+    :: Applicative f => (a -> f b) -> Script a -> f (Script b)
+traverseScript f script = case script of
+    RequireSignatureOf key -> RequireSignatureOf <$> f key
+    RequireAllOf xs -> RequireAllOf <$> traverse (traverseScript f) xs
+    RequireAnyOf xs -> RequireAnyOf <$> traverse (traverseScript f) xs
+    RequireSomeOf n xs -> RequireSomeOf n <$> traverse (traverseScript f) xs
+    ActiveFromSlot slot -> pure (ActiveFromSlot slot)
+    ActiveUntilSlot slot -> pure (ActiveUntilSlot slot)
+
 data AnyScript
     = NativeScript !(Script KeyHash) !ScriptReference
+    | GuardedScript !(Script NativeRequirement) !ScriptReference
     | PlutusScript !PlutusScriptInfo !ScriptReference
     | AnyScriptReference !ScriptHash ![ReferenceInput]
     deriving (Eq, Generic, Show)

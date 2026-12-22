@@ -66,7 +66,8 @@ import Cardano.Read.Ledger.Tx.Witnesses
     ( Witnesses (..)
     )
 import Cardano.Wallet.Primitive.Ledger.Convert
-    ( toPlutusScriptInfo
+    ( toDijkstraWalletScript
+    , toPlutusScriptInfo
     , toWalletAssetName
     , toWalletScript
     , toWalletTokenPolicyId
@@ -333,7 +334,11 @@ fromLedgerScriptToAnyScriptDijkstra
 fromLedgerScriptToAnyScriptDijkstra = toAnyScript
   where
     toAnyScript (Alonzo.NativeScript script) =
-        NativeScript (toWalletScript (const Policy) script) ViaSpending
+        either
+            GuardedScript
+            NativeScript
+            (toDijkstraWalletScript (const Policy) script)
+            ViaSpending
     toAnyScript s@(Alonzo.PlutusScript script) =
         PlutusScript
             ( PlutusScriptInfo

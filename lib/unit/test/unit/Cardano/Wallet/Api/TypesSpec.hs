@@ -716,6 +716,7 @@ import qualified Cardano.Wallet.Api.Types as Api
 import qualified Cardano.Wallet.Api.Types.Amount as ApiAmount
 import qualified Cardano.Wallet.Api.Types.Era as ApiEra
     ( fromAnyCardanoEra
+    , fromReadEra
     , toAnyCardanoEra
     )
 import qualified Cardano.Wallet.Api.Types.WalletAssets as ApiWalletAssets
@@ -931,6 +932,52 @@ spec = do
         jsonTest @(ApiT DRep)
         jsonTest @ApiRestorationMode
 
+    describe "Dijkstra native guard JSON" $ do
+        let keyGuard =
+                Aeson.object
+                    ["guard" .= Aeson.object ["key_hash" .= replicate 56 '1']]
+            scriptGuard =
+                Aeson.object
+                    ["guard" .= Aeson.object ["script_hash" .= replicate 56 '2']]
+            wrap tree =
+                Aeson.object
+                    ["script_type" .= Aeson.String "native", "script" .= tree]
+            decodeGuard = Aeson.eitherDecode @(ApiT AnyExplicitScript) . Aeson.encode
+        it
+            "preserves both credentials and their nested positions for witnesses and mint"
+            $ do
+                let value = wrap $ Aeson.object ["all" .= [keyGuard, scriptGuard]]
+                fmap Aeson.toJSON (decodeGuard value) `shouldBe` Right value
+                fmap
+                    Aeson.toJSON
+                    (Aeson.eitherDecode @(ApiT AnyScript) (Aeson.encode value))
+                    `shouldBe` Right value
+        it "rejects short hashes and ambiguous credentials" $ do
+            decodeGuard
+                ( wrap
+                    ( Aeson.object
+                        ["guard" .= Aeson.object ["key_hash" .= Aeson.String "00"]]
+                    )
+                )
+                `shouldSatisfy` isLeft
+            decodeGuard
+                ( wrap
+                    ( Aeson.object
+                        [ "guard"
+                            .= Aeson.object
+                                ["key_hash" .= replicate 56 '1', "script_hash" .= replicate 56 '2']
+                        ]
+                    )
+                )
+                `shouldSatisfy` isLeft
+    it
+        "reports Dijkstra consistently through both era conversions and JSON"
+        $ do
+            ApiEra.fromReadEra (Read.EraValue Read.Dijkstra)
+                `shouldBe` ApiDijkstra
+            ApiEra.fromAnyCardanoEra (Cardano.AnyCardanoEra Cardano.DijkstraEra)
+                `shouldBe` ApiDijkstra
+            Aeson.encode ApiDijkstra `shouldBe` "\"dijkstra\""
     it "Round trip between types `ApiEra` and `AnyCardanoEra`"
         $ property
         $ \era -> ApiEra.fromAnyCardanoEra (ApiEra.toAnyCardanoEra era) === era
@@ -3343,6 +3390,7 @@ instance Typeable n => ToSchema (ApiTransaction n) where
         addDefinition
             =<< declareSchemaForDefinition "TransactionMetadataValueNoSchema"
         addDefinition =<< declareSchemaForDefinition "ScriptValue"
+        addDefinition =<< declareSchemaForDefinition "ScriptValueGeneral"
         declareSchemaForDefinition "ApiTransaction"
 
 instance ToSchema ApiUtxoStatistics where
@@ -3480,11 +3528,13 @@ instance ToSchema ApiTokenAmountFingerprint where
 instance ToSchema ApiTokens where
     declareNamedSchema _ = do
         addDefinition =<< declareSchemaForDefinition "ScriptValue"
+        addDefinition =<< declareSchemaForDefinition "ScriptValueGeneral"
         declareSchemaForDefinition "ApiTokens"
 
 instance ToSchema ApiAssetMintBurn where
     declareNamedSchema _ = do
         addDefinition =<< declareSchemaForDefinition "ScriptValue"
+        addDefinition =<< declareSchemaForDefinition "ScriptValueGeneral"
         declareSchemaForDefinition "ApiAssetMintBurn"
 
 instance Typeable n => ToSchema (ApiConstructTransactionData n) where

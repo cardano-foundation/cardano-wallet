@@ -620,6 +620,9 @@ import Cardano.Wallet.Primitive.Types.Tx
     , TxId
     , TxMetadata (..)
     , UnsignedTx (..)
+    , sealedTxFromBytes'
+    , serialisedTx
+    , unsafeReadTx
     )
 import Cardano.Wallet.Primitive.Types.Tx.TransactionInfo
     ( TransactionInfo (..)
@@ -2488,13 +2491,7 @@ readNodeTipStateForTxWrite netLayer = do
             throwIO
                 $ ExceptionWriteTxEra
                 $ ErrNodeNotYetInRecentEra nopp
-        Right pp@(Write.PParamsInAnyRecentEra era _) ->
-            case era of
-                Write.RecentEraDijkstra ->
-                    throwIO
-                        $ ExceptionWriteTxEra
-                        $ ErrEraNotYetSupported "Dijkstra"
-                _ -> pure (pp, timeTranslation)
+        Right pp -> pure (pp, timeTranslation)
 
 -- | Filter protocol parameters for recent eras.
 pparamsInRecentEra
@@ -2585,10 +2582,7 @@ balanceTx wrk pp timeTranslation partialTx = do
         -> IO (Write.UTxO era)
     forceUTxOToEra = \case
         InRecentEraConway utxo -> hoist $ Write.forceUTxOToEra utxo
-        InRecentEraDijkstra _ ->
-            throwIO
-                $ ExceptionWriteTxEra
-                $ ErrEraNotYetSupported "Dijkstra"
+        InRecentEraDijkstra utxo -> hoist $ Write.forceUTxOToEra utxo
         InNonRecentEraBabbage -> impossibleRollback
         InNonRecentEraAlonzo -> impossibleRollback
         InNonRecentEraMary -> impossibleRollback
@@ -3563,44 +3557,49 @@ submitExternalTx
     -> TransactionLayer k ktype SealedTx
     -> SealedTx
     -> ExceptT ErrPostTx IO TxId
-submitExternalTx tr nw tl sealedTx = do
-    -- FIXME: We read the current era to constrain the @sealedTx@ **twice**:
-    -- once here for decodeTx, and once in postSealedTx before submitting.
+submitExternalTx tr nw tl supplied = do
+    -- Use the same byte-preserving interpretation for tracing and submission.
     era <- liftIO $ currentNodeEra nw
+    sealedTx <- case sealedTxFromBytes' era (serialisedTx supplied) of
+        Right tx -> pure tx
+        Left _ -> case unsafeReadTx supplied of
+            Read.EraValue (_ :: Read.Tx e) ->
+                throwE $ ErrPostTxEraUnsupported $ Read.EraValue (Read.theEra @e)
     let tx = walletTx $ decodeTx tl era sealedTx
         txid = tx ^. #txId
     _ <- traceResult (MsgSubmitExternalTx txid >$< tr) $ do
-        postSealedTx nw sealedTx
+        withExceptT externalError $ postSealedTx nw sealedTx
         pure sealedTx
     pure txid
+  where
+    externalError (ErrPostTxValidationError msg) = ErrExternalTxRejected msg
+    externalError other = other
 
 votingEnabledInEra
     :: Write.RecentEra era
     -> Either ErrConstructTx ()
 votingEnabledInEra = \case
     Write.RecentEraConway -> Right ()
-    _ -> Left $ ErrConstructTxVoting ErrWrongEra
+    Write.RecentEraDijkstra -> Right ()
 
 assertIsVoting
     :: DBLayer IO s
     -> Write.RecentEra era
     -> ExceptT ErrConstructTx IO ()
-assertIsVoting DBLayer{..} = \case
-    Write.RecentEraConway -> do
-        voted <- liftIO $ atomically (getCurrentVoting walletState)
-        unless (isJust voted) $ throwE ErrConstructTxWithdrawalWithoutVoting
-    _ -> pure ()
+assertIsVoting DBLayer{..} era = do
+    votingEnabledInEra era & either throwE pure
+    voted <- liftIO $ atomically (getCurrentVoting walletState)
+    unless (isJust voted) $ throwE ErrConstructTxWithdrawalWithoutVoting
 
 assertDifferentVoting
     :: DBLayer IO s
     -> Maybe VotingAction
     -> Write.RecentEra era
     -> ExceptT ErrConstructTx IO ()
-assertDifferentVoting DBLayer{..} votingActionM = \case
-    Write.RecentEraConway ->
-        liftIO (atomically $ getCurrentVoting walletState)
-            >>= checkVotingIsDifferent votingActionM
-    _ -> pure ()
+assertDifferentVoting DBLayer{..} votingActionM era = do
+    votingEnabledInEra era & either throwE pure
+    liftIO (atomically $ getCurrentVoting walletState)
+        >>= checkVotingIsDifferent votingActionM
   where
     checkVotingIsDifferent
         :: Monad m

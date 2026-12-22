@@ -779,6 +779,10 @@ consensusGenTxFromTxRecent (Read.Tx tx) = case Read.theEra @era of
         Right
             $ Consensus.GenTxConway
             $ Consensus.ShelleyTx (txIdTx tx) tx
+    Read.Dijkstra ->
+        Right
+            $ Consensus.GenTxDijkstra
+            $ Consensus.ShelleyTx (txIdTx tx) tx
     era -> Left $ ErrPostTxEraUnsupported (Read.EraValue era)
 
 {-------------------------------------------------------------------------------

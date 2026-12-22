@@ -353,6 +353,31 @@ jobs:
   # Local cluster tests (needs: build-gate)
   # ---------------------------------------------------------------------------
 
+  dijkstra-fork:
+    name: "Dijkstra fork (${{ matrix.backend }})"
+    needs: build-gate
+    runs-on: nix-enabled-runners
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: V2InMemory
+            envelope: ""
+          - backend: V2LSM
+            envelope: "--envelope"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Follow the Conway to Dijkstra fork and confirm payments
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          nix shell --quiet --inputs-from . nixpkgs#python3 .#local-cluster .#cardano-cli .#cardano-node .#cardano-wallet \
+            -c python3 -u scripts/ci/dijkstra-fork.py --payments --ledger-db ${{ matrix.backend }} ${{ matrix.envelope }}
+
   local-cluster:
     name: "Local Cluster Tests"
     needs: build-gate
