@@ -2757,7 +2757,7 @@ components:
       properties:
        language_version:
          type: string
-         enum: ["v1", "v2"]
+         enum: ["v1", "v2", "v3", "v4"]
        script_hash:
          type: string
          format: hex

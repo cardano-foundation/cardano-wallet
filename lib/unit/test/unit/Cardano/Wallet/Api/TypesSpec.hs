@@ -965,6 +965,27 @@ spec = do
                             $ not (Aeson.member "passphrase" obj)
                     _ -> property False
 
+    it "roundtrips Plutus language versions in decoded scripts"
+        $ forM_ ["v1", "v2", "v3", "v4"]
+        $ \version -> do
+            let value =
+                    Aeson.object
+                        [ "script_type" .= Aeson.String "plutus"
+                        , "script_info"
+                            .= Aeson.object
+                                [ "script_hash" .= replicate 56 '1'
+                                , "language_version" .= Aeson.String version
+                                ]
+                        ]
+            fmap
+                Aeson.toJSON
+                (Aeson.eitherDecode @(ApiT AnyScript) (Aeson.encode value))
+                `shouldBe` Right value
+            fmap
+                Aeson.toJSON
+                (Aeson.eitherDecode @(ApiT AnyExplicitScript) (Aeson.encode value))
+                `shouldBe` Right value
+
     describe "SealedTx JSON decoding" $ do
         -- NOTE(AB): I tried to factor more of the properties as their structure only
         -- differs by the encoding but this required exporting 'HasBase' from Types to
@@ -2565,6 +2586,14 @@ instance Arbitrary ApiTokens where
                 , ApiT
                     $ PlutusScript
                         (PlutusScriptInfo PlutusVersionV2 scriptHash)
+                        ViaSpending
+                , ApiT
+                    $ PlutusScript
+                        (PlutusScriptInfo PlutusVersionV3 scriptHash)
+                        ViaSpending
+                , ApiT
+                    $ PlutusScript
+                        (PlutusScriptInfo PlutusVersionV4 scriptHash)
                         ViaSpending
                 ]
         assetNum <- choose (1, 4)
