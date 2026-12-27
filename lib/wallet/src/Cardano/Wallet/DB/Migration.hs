@@ -125,7 +125,7 @@ data MigrationInterface m handle = MigrationInterface
 -- is too old or too new for the given migration path.
 runMigrations
     :: forall m vmin vtarget handle
-     . (KnownNat vmin, KnownNat vtarget)
+     . (Monad m, KnownNat vmin, KnownNat vtarget)
     => MigrationInterface m handle
     -- ^ Functions to interact with the database.
     -> FilePath
@@ -164,7 +164,8 @@ instance Buildable ErrWrongVersion where
 --------------------------------------------------------------------------------
 
 runMigrationStep
-    :: MigrationInterface m handle
+    :: Monad m
+    => MigrationInterface m handle
     -> FilePath
     -> Version
     -> ReaderT handle m ()
