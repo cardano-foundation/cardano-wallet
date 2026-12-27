@@ -34,6 +34,9 @@ import Cardano.Wallet.DB.Store.Checkpoints.Migration
 import Control.Category
     ( (.)
     )
+import Control.Exception
+    ( throwIO
+    )
 import Control.Monad.Reader
     ( withReaderT
     )
@@ -95,6 +98,7 @@ newMigrationInterface tr =
         , withDatabaseFile = withDBHandle tr
         , getVersion = getVersionNew . dbConn
         , setVersion = setVersionNew . dbConn
+        , throwVersionError = throwIO
         }
 
 oldToNewSchemaVersion :: Old.SchemaVersion -> Version
